@@ -1,0 +1,111 @@
+#pragma once
+
+#include <cognitive/autograd/mode.hpp>
+#include <cognitive/backend/blas.hpp>
+#include <cognitive/backend/onednn.hpp>
+#include <cognitive/backend/selection.hpp>
+#include <cognitive/detail/iterate.hpp>
+#include <cognitive/log/report.hpp>
+#include <cognitive/ops/elementwise.hpp>
+#include <cognitive/ops/functors.hpp>
+#include <cognitive/properties/is_contiguous.hpp>
+#include <cognitive/shape/broadcast.hpp>
+#include <cognitive/tensor/declaration.hpp>
+
+/**
+ * @file inplace.hpp
+ * @brief `+= -= *= /=` with a tensor or a scalar on the right.
+ *
+ * The right side is broadcast to the shape of the tensor being written, and
+ * may not make it bigger. If it is a view of the same storage it is copied
+ * first (the lock is not recursive). Like `fill`, writing to a tensor that
+ * requires grad is allowed but reported as a warning: the autograd graph
+ * is not aware of the change.
+ *
+ * Backends (when the target is one packed run and the operands allow it):
+ * BLAS `axpy` for `+=` / `-=` of an equal-shaped operand and `scal` for `*=` by
+ * a scalar (float, double); oneDNN binary for large `float` operands.
+ */
+
+namespace cognitive {
+    template<typename T>
+    template<class Op>
+    void tensor<T>::apply_inplace(const tensor& rhs, Op op, std::string_view where) {
+        require_storage(where);
+        require_writable(where);
+
+        const shape_t joint = shape::broadcast_shapes(geo_.shape, rhs.shape(), where);
+        if (joint != geo_.shape) {
+            log::raise<log::code::inplace_shape>(where, shape_text(geo_.shape), shape_text(rhs.shape()),
+                                                 shape_text(joint), shape_text(geo_.shape));
+        }
+        if (requires_grad() && autograd::is_grad_enabled()) log::warn<log::code::inplace_requires_grad>(where);
+        warn_if_broadcast(where);
+        if (size_ == 0) return;
+
+        const tensor source = rhs.shares_storage_with(*this) ? rhs.detach().copy() : rhs;
+        const shape_t source_stride = shape::broadcast_stride(source.shape(), source.stride(), geo_.shape, where);
+
+        const auto in = source.request_read();
+        auto out = data_->request_write();
+        const T* pi = in.data();
+        T* po = out.data();
+
+        // Accelerators: the target must be one packed row-major run.
+        if constexpr (functor::has_binary_alg<Op>) {
+            if (layout_ == cognitive::layout::row_major && properties::is_contiguous(*this)) {
+                [[maybe_unused]] const std::size_t n = size_;
+                [[maybe_unused]] constexpr backend::binary_alg alg = Op::alg;
+#if COGNITIVE_HAS_BLAS
+                if constexpr (backend::blas_scalar<T>) {
+                    if (backend::blas_enabled()) {
+                        const bool same_shape = source.shape() == geo_.shape && detail::is_flat(source);
+                        if (same_shape && (alg == backend::binary_alg::add || alg == backend::binary_alg::sub)) {
+                            backend::axpy(n, static_cast<T>(alg == backend::binary_alg::add ? 1 : -1),
+                                          pi + source.offset(), po + geo_.offset);
+                            backend::note(backend::kind::blas);
+                            return;
+                        }
+                        if (source.size() == 1 && alg == backend::binary_alg::mul) {
+                            backend::scal(n, pi[source.offset()], po + geo_.offset);
+                            backend::note(backend::kind::blas);
+                            return;
+                        }
+                    }
+                }
+#endif
+#if COGNITIVE_HAS_ONEDNN
+                if constexpr (backend::onednn_scalar<T>) {
+                    if (backend::onednn_enabled() && n >= backend::onednn_min_elements && detail::is_flat(source)) {
+                        T* dst = po + geo_.offset;   // dst aliases the first operand: oneDNN allows that for binary
+                        if (backend::binary(alg, Op::commutative, dst, geo_.shape, pi + source.offset(), source.shape(),
+                                            dst, geo_.shape)) {
+                            backend::note(backend::kind::onednn);
+                            return;
+                        }
+                    }
+                }
+#endif
+            }
+        }
+        backend::note(backend::kind::native);
+
+        detail::for_each_offset(geo_.shape,
+                                [&](std::size_t is, std::size_t io) { po[io] = static_cast<T>(op(po[io], pi[is])); },
+                                detail::operand{&source_stride, source.offset()},
+                                detail::operand{&geo_.stride, geo_.offset});
+    }
+
+#define COGNITIVE_COMPOUND_OPERATOR(SYMBOL, CONCEPT, FUNCTOR)                                               \
+    template<typename T>                                                                           \
+    tensor<T>& tensor<T>::operator SYMBOL##=(const tensor& rhs) requires properties::CONCEPT<T> {  \
+        apply_inplace(rhs, FUNCTOR{}, "operator" #SYMBOL "=");                                      \
+        return *this;                                                                              \
+    }
+
+    COGNITIVE_COMPOUND_OPERATOR(+, can_add, functor::plus)
+    COGNITIVE_COMPOUND_OPERATOR(-, can_sub, functor::minus)
+    COGNITIVE_COMPOUND_OPERATOR(*, can_mul, functor::multiplies)
+    COGNITIVE_COMPOUND_OPERATOR(/, can_div, functor::divides)
+#undef COGNITIVE_COMPOUND_OPERATOR
+}

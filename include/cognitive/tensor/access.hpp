@@ -1,0 +1,134 @@
+#pragma once
+
+#include <algorithm>
+#include <array>
+
+#include <cognitive/autograd/mode.hpp>
+#include <cognitive/detail/iterate.hpp>
+#include <cognitive/properties/is_contiguous.hpp>
+#include <cognitive/shape/validate.hpp>
+#include <cognitive/shape/views.hpp>
+#include <cognitive/tensor/declaration.hpp>
+
+/**
+ * @file access.hpp
+ * @brief Reading and writing elements: locks, at, item, fill, operator().
+ */
+
+namespace cognitive {
+    template<typename T>
+    void tensor<T>::require_storage(std::string_view where) const {
+        if (!data_) log::raise<log::code::no_storage>(where);
+    }
+
+    template<typename T>
+    void tensor<T>::require_writable(std::string_view where) const {
+        if (read_only_) log::raise<log::code::read_only_write>(where);
+    }
+
+    template<typename T>
+    memory::read_access<T> tensor<T>::request_read() const {
+        require_storage("request_read()");
+        return data_->request_read();
+    }
+
+    template<typename T>
+    memory::write_access<T> tensor<T>::request_write() {
+        require_storage("request_write()");
+        require_writable("request_write()");
+        return data_->request_write();
+    }
+
+    template<typename T>
+    T tensor<T>::at(std::initializer_list<std::size_t> indices) const {
+        shape::require_index_count(indices.size(), geo_.shape, "at()");
+
+        std::size_t position = geo_.offset;
+        std::size_t dim = 0;
+        for (std::size_t index : indices) {
+            if (index >= geo_.shape[dim]) {
+                log::raise<log::code::at_out_of_range>("at()", index, dim, geo_.shape[dim]);
+            }
+            position += index * geo_.stride[dim];
+            ++dim;
+        }
+        return request_read().data()[position];
+    }
+
+    template<typename T>
+    T tensor<T>::item() const {
+        if (size_ != 1) log::raise<log::code::item_count>("item()", size_, shape_text(geo_.shape));
+        return request_read().data()[geo_.offset];
+    }
+
+    template<typename T>
+    void tensor<T>::fill(const T& value) {
+        require_storage("fill()");
+        require_writable("fill()");
+        if (requires_grad() && autograd::is_grad_enabled()) {
+            log::warn<log::code::inplace_requires_grad>("fill()");
+        }
+        if (size_ == 0) return;
+
+        auto access = data_->request_write();
+        T* data = access.data();
+        if (properties::is_contiguous(*this)) {
+            std::fill_n(data + geo_.offset, size_, value);
+        } else {
+            detail::for_each_offset(geo_.shape, [&](std::size_t at) { data[at] = value; },
+                                    detail::operand{&geo_.stride, geo_.offset});
+        }
+    }
+
+    /// Position in the storage of the element at `indices` (negative allowed).
+    template<typename T>
+    std::size_t tensor<T>::element_position(std::span<const std::ptrdiff_t> indices) const {
+        shape::require_index_count(indices.size(), geo_.shape, "operator()");
+        std::size_t position = geo_.offset;
+        for (std::size_t d = 0; d < indices.size(); ++d) {
+            position += shape::normalize_index(indices[d], geo_.shape[d], d, "operator()") * geo_.stride[d];
+        }
+        return position;
+    }
+
+    /// Writes through a broadcast view hit the same element several times.
+    template<typename T>
+    void tensor<T>::warn_if_broadcast(std::string_view where) const {
+        for (std::size_t d = 0; d < geo_.shape.size(); ++d) {
+            if (geo_.shape[d] > 1 && geo_.stride[d] == 0) {
+                log::warn<log::code::broadcast_write>(where, d, geo_.shape[d]);
+                return;
+            }
+        }
+    }
+
+    template<typename T>
+    template<class... Idx>
+        requires (sizeof...(Idx) > 0 && (detail::index_like<Idx> && ...))
+    auto tensor<T>::operator()(const Idx&... idx) {
+        if constexpr ((detail::integer_index<Idx> && ...)) {
+            require_storage("operator()");
+            warn_if_broadcast("operator()");
+            const std::array<std::ptrdiff_t, sizeof...(Idx)> at{static_cast<std::ptrdiff_t>(idx)...};
+            return element_ref<T>(data_, element_position(at), read_only_);
+        } else {
+            const std::array<shape::index_spec, sizeof...(Idx)> specs{detail::to_spec(idx)...};
+            return derive([specs](const geometry& g) { return shape::index_view(g, specs, "operator()"); },
+                          "Index");
+        }
+    }
+
+    template<typename T>
+    template<class... Idx>
+        requires (sizeof...(Idx) > 0 && (detail::index_like<Idx> && ...))
+    auto tensor<T>::operator()(const Idx&... idx) const {
+        if constexpr ((detail::integer_index<Idx> && ...)) {
+            const std::array<std::ptrdiff_t, sizeof...(Idx)> at{static_cast<std::ptrdiff_t>(idx)...};
+            return request_read().data()[element_position(at)];
+        } else {
+            const std::array<shape::index_spec, sizeof...(Idx)> specs{detail::to_spec(idx)...};
+            return derive([specs](const geometry& g) { return shape::index_view(g, specs, "operator()"); },
+                          "Index");
+        }
+    }
+}

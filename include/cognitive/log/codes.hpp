@@ -1,0 +1,250 @@
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <string_view>
+
+#include <cognitive/log/severity.hpp>
+
+/**
+ * @file codes.hpp
+ * @brief The log archive: every report the library can make, as data.
+ *
+ * Each entry has a stable code, a severity, the exception type used when it
+ * is thrown, and the message text with `{}` placeholders for the details.
+ * Code blocks: 1xx shape & views, 2xx indexing, 3xx tensor state, 4xx
+ * operations, 5xx autograd, 6xx factories, 7xx backends, 8xx memory.
+ *
+ * Reports are made with `log::raise<code::x>(where, args...)`,
+ * `log::warn<code::x>(...)` and `log::info<code::x>(...)` (see report.hpp);
+ * the number and kind of arguments are checked against the text at compile
+ * time, and the severity of the code decides which function may be used.
+ *
+ * Final text: `Cognitive <Level> in <where> due to <reason> [<Letter><code>]`.
+ */
+
+namespace cognitive::log {
+    enum class code : std::uint16_t {
+        // ---- 1xx: shape and views -------------------------------------
+        dim_out_of_range       = 101,
+        broadcast_rank         = 102,
+        broadcast_size         = 103,
+        broadcast_shapes       = 104,
+        slice_step             = 105,
+        slice_range            = 106,
+        reshape_size           = 107,
+        reshape_infer_multiple = 108,
+        reshape_bad_size       = 109,
+        reshape_infer_divide   = 110,
+        reshape_not_view       = 111,
+        permute_count          = 112,
+        permute_repeat         = 113,
+        unsqueeze_range        = 114,
+        flatten_order          = 115,
+        zero_dim_index         = 116,
+        shape_overflow         = 117,
+        geometry_rank          = 118,
+        // ---- 2xx: indexing --------------------------------------------
+        index_out_of_range     = 201,
+        index_empty_dim        = 202,
+        index_count            = 203,
+        too_many_indices       = 204,
+        at_out_of_range        = 205,
+        // ---- 3xx: tensor state ----------------------------------------
+        no_storage             = 301,
+        read_only_write        = 302,
+        item_count             = 303,
+        value_count            = 304,
+        ragged_list            = 305,
+        view_out_of_storage    = 306,
+        grad_needs_float       = 307,
+        broadcast_write        = 308,
+        inplace_requires_grad  = 309,
+        lock_self_deadlock     = 310,
+        // ---- 4xx: operations ------------------------------------------
+        matmul_ndim            = 401,
+        matmul_inner           = 402,
+        dot_ndim               = 403,
+        dot_inner              = 404,
+        reduce_empty           = 405,
+        inplace_shape          = 406,
+        diagonal_ndim          = 407,
+        diag_ndim              = 408,
+        // ---- 5xx: autograd --------------------------------------------
+        backward_no_grad       = 501,
+        backward_non_scalar    = 502,
+        backward_shape         = 503,
+        graph_released         = 504,
+        requires_grad_nonleaf  = 505,
+        // ---- 6xx: factories -------------------------------------------
+        arange_step_zero       = 601,
+        range_empty            = 602,
+        stddev_negative        = 603,
+        linspace_truncates     = 604,
+        // ---- 7xx: backends --------------------------------------------
+        blas_fallback          = 701,
+        backend_not_compiled   = 702,
+        backend_unsupported    = 703,
+        onednn_fallback        = 704,
+        // ---- 8xx: memory ----------------------------------------------
+        alignment_not_pow2     = 801,
+        alignment_too_small    = 802,
+        storage_overflow       = 803,
+    };
+
+    /// Exception thrown for an `error` entry.
+    enum class fail_kind { none, invalid_argument, out_of_range, length_error, logic_error, runtime_error };
+
+    struct entry {
+        code id;
+        severity level;
+        fail_kind kind;
+        std::string_view text;
+    };
+
+    inline constexpr auto catalog = [] {
+        using enum severity;
+        using enum fail_kind;
+        using enum code;
+        return std::to_array<entry>({
+            {dim_out_of_range, error, out_of_range,
+             "dimension {} is out of range for a tensor with {} dimension(s) (valid range: [{}, {}])"},
+            {broadcast_rank, error, invalid_argument,
+             "shape mismatch: cannot broadcast {} to {} because it has more dimensions ({} vs {})"},
+            {broadcast_size, error, invalid_argument,
+             "shape mismatch: cannot broadcast {} to {} (size {} vs {} at dimension {})"},
+            {broadcast_shapes, error, invalid_argument,
+             "shape mismatch: {} and {} cannot be broadcast together (size {} vs {} at dimension -{})"},
+            {slice_step, error, invalid_argument,
+             "slice step must be >= 1 (got {}); reversed views are not supported"},
+            {slice_range, error, out_of_range,
+             "range [{}, {}) is not valid for dimension {} with size {}"},
+            {reshape_size, error, invalid_argument,
+             "shape mismatch: cannot reshape {} ({} element(s)) to {} ({} element(s))"},
+            {reshape_infer_multiple, error, invalid_argument,
+             "only one dimension can be -1 (inferred), got {} of them in {}"},
+            {reshape_bad_size, error, invalid_argument,
+             "size {} at position {} of {} is not valid (use -1 to infer one dimension)"},
+            {reshape_infer_divide, error, invalid_argument,
+             "cannot infer the -1 dimension of {}: {} element(s) are not divisible by {}"},
+            {reshape_not_view, error, invalid_argument,
+             "cannot view shape {} with stride {} as {} without copying; call copy() first"},
+            {permute_count, error, invalid_argument,
+             "the permutation has {} entries but the tensor has {} dimension(s)"},
+            {permute_repeat, error, invalid_argument,
+             "dimension {} appears more than once in the permutation"},
+            {unsqueeze_range, error, out_of_range,
+             "dimension {} is out of range for a tensor with {} dimension(s) (valid range: [{}, {}])"},
+            {flatten_order, error, invalid_argument,
+             "start_dim ({}) must not come after end_dim ({})"},
+            {zero_dim_index, error, out_of_range,
+             "a 0-d tensor has no dimensions to index or slice"},
+            {shape_overflow, error, length_error,
+             "shape {} has more elements than fit in std::size_t"},
+            {geometry_rank, error, invalid_argument,
+             "shape {} and stride {} must have the same length"},
+
+            {index_out_of_range, error, out_of_range,
+             "index {} is out of range for dimension {} with size {} (valid range: [-{}, {}])"},
+            {index_empty_dim, error, out_of_range,
+             "index {} cannot be used: dimension {} is empty (size 0)"},
+            {index_count, error, invalid_argument,
+             "expected {} index(es) for a tensor of shape {}, got {}"},
+            {too_many_indices, error, invalid_argument,
+             "{} index(es) given for a tensor of shape {} which has only {} dimension(s)"},
+            {at_out_of_range, error, out_of_range,
+             "index {} is out of range for dimension {} with size {}"},
+
+            {no_storage, error, logic_error,
+             "the tensor has no storage (it was moved from)"},
+            {read_only_write, error, logic_error,
+             "the tensor is a const view, its elements cannot be written"},
+            {item_count, error, invalid_argument,
+             "the tensor has {} element(s) (shape {}), item() needs exactly one"},
+            {value_count, error, invalid_argument,
+             "shape {} needs {} value(s) but {} were given"},
+            {ragged_list, error, invalid_argument,
+             "nested initializer list is ragged: expected {} element(s) at nesting depth {} but found {}"},
+            {view_out_of_storage, critical, runtime_error,
+             "view with shape {}, stride {}, offset {} reaches element {} but the storage holds only {}"},
+            {grad_needs_float, error, invalid_argument,
+             "only floating point tensors can require gradients"},
+            {broadcast_write, warning, none,
+             "this tensor is a broadcast view (dimension {} repeats one element {} times), "
+             "writing to it changes the shared element for every repetition"},
+            {inplace_requires_grad, warning, none,
+             "writing in place to a tensor that requires grad can make its gradients wrong"},
+            {lock_self_deadlock, critical, runtime_error,
+             "read and write access to the same storage was requested together, which would deadlock"},
+
+            {matmul_ndim, error, invalid_argument,
+             "matmul needs at least 1 dimension per operand, got shapes {} and {}"},
+            {matmul_inner, error, invalid_argument,
+             "shape mismatch: inner dimensions do not match, {} x {} needs {} == {}"},
+
+            {dot_ndim, error, invalid_argument,
+             "dot supports operands with at most 2 dimensions, got shapes {} and {}; use matmul for batches"},
+            {dot_inner, error, invalid_argument,
+             "shape mismatch: dot of {} and {} needs {} == {}"},
+            {reduce_empty, error, invalid_argument,
+             "cannot reduce an empty dimension (shape {}): there is no first element to start from"},
+            {diagonal_ndim, error, invalid_argument,
+             "diagonal needs a 2-d tensor, got shape {}"},
+            {diag_ndim, error, invalid_argument,
+             "diag needs a 1-d tensor (builds a matrix) or a 2-d tensor (takes a diagonal), got shape {}"},
+            {inplace_shape, error, invalid_argument,
+             "in-place operation: the result of broadcasting {} with {} has shape {}, which cannot be stored in a tensor of shape {}"},
+
+            {backward_no_grad, error, logic_error,
+             "the tensor does not require grad, there is nothing to differentiate"},
+            {backward_non_scalar, error, invalid_argument,
+             "the gradient can only be implied for a single-element tensor, got shape {}; pass it explicitly"},
+            {backward_shape, error, invalid_argument,
+             "gradient shape {} does not match the tensor shape {}"},
+            {graph_released, error, runtime_error,
+             "the graph was freed by an earlier backward(); pass retain_graph=true to run it again"},
+            {requires_grad_nonleaf, error, logic_error,
+             "only leaf tensors can change requires_grad"},
+
+            {arange_step_zero, error, invalid_argument, "step must not be zero"},
+            {range_empty, error, invalid_argument,
+             "the range is empty: low ({}) must be less than high ({})"},
+            {stddev_negative, error, invalid_argument, "stddev must be >= 0 (got {})"},
+            {linspace_truncates, warning, none,
+             "the element type is an integer type, so the computed values are truncated"},
+
+            {blas_fallback, info, none,
+             "BLAS cannot use these operand layouts ({}), using the native kernel"},
+            {backend_not_compiled, error, logic_error,
+             "backend '{}' is not compiled in (reconfigure with -DCOGNITIVE_USE_{}=ON)"},
+            {backend_unsupported, error, invalid_argument,
+             "backend '{}' cannot run {} for this call: {}; pick another backend or use the default"},
+            {onednn_fallback, info, none,
+             "oneDNN cannot run {} ({}), using the native kernel"},
+
+            {alignment_not_pow2, error, invalid_argument, "alignment {} is not a power of two"},
+            {alignment_too_small, error, invalid_argument,
+             "alignment {} is smaller than the alignment of the element type ({})"},
+            {storage_overflow, error, length_error,
+             "{} elements of {} byte(s) overflow std::size_t"},
+        });
+    }();
+
+    /// The catalog entry of `id` (compile-time lookup).
+    consteval const entry& find(code id) {
+        for (const entry& e : catalog) {
+            if (e.id == id) return e;
+        }
+        throw "log code is not in the catalog";   // compile error if reached
+    }
+
+    /// Codes are unique (a duplicate would make `find` ambiguous).
+    consteval bool codes_are_unique() {
+        for (std::size_t i = 0; i < catalog.size(); ++i)
+            for (std::size_t j = i + 1; j < catalog.size(); ++j)
+                if (catalog[i].id == catalog[j].id) return false;
+        return true;
+    }
+    static_assert(codes_are_unique(), "duplicate code in the log catalog");
+}
