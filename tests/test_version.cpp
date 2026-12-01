@@ -18,7 +18,7 @@ struct no_ops {};
 struct only_less { bool operator<(const only_less&) const { return false; } };
 
 int main() {
-    CHECK(std::string_view(cognitive::version_string) == "0.5.0");
+    CHECK(std::string_view(cognitive::version_string) == "0.5.1");
     CHECK(std::string_view(COGNITIVE_VERSION_STRING) == COGNITIVE_CMAKE_VERSION);
     CHECK(cognitive::version_major == 0 && cognitive::version_minor == 5 && cognitive::version_patch == 0);
 
