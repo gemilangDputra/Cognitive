@@ -15,6 +15,10 @@ namespace cognitive {
     template<typename T>
     class tensor;
 
+    /// The result of `svd`: `a = u * diag(s) * vh` (ops/linalg.hpp).
+    template<typename T>
+    struct svd_result;
+
     namespace autograd {
         template<typename T>
         class node;

@@ -8,6 +8,7 @@
 #include <cognitive/backend/tags.hpp>
 #include <cognitive/ops/arithmetic.hpp>
 #include <cognitive/ops/elementwise_dispatch.hpp>
+#include <cognitive/ops/functors.hpp>
 #include <cognitive/ops/pairwise.hpp>
 #include <cognitive/properties/is_can_cast.hpp>
 #include <cognitive/properties/is_can_math.hpp>
@@ -21,19 +22,15 @@
  * `T < T`. With scalar bounds the gradient is 1 where `lo <= x <= hi` and 0
  * outside; with tensor bounds the call is `minimum(maximum(x, lo), hi)`, so the
  * gradient also reaches the bounds (and is split in half on ties).
- * oneDNN runs the two-sided scalar form on large packed `float` tensors.
+ * oneDNN runs the two-sided scalar form on large packed `float` tensors; Eigen runs all three
+ * forms (`float` / `double`, a NaN stays NaN).
  */
 
 namespace cognitive::detail {
     /// `min(max(x, lo), hi)`; either bound may be skipped. `Alg`: use oneDNN's clip when both are given.
     template<backend::selector B, bool HasLo, bool HasHi, typename T>
     tensor<T> clamp_impl(const tensor<T>& a, const T& lo, const T& hi, std::string_view where) {
-        const auto fwd = [&](const T& x) {
-            T m = x;
-            if constexpr (HasLo) { if (m < lo) m = lo; }
-            if constexpr (HasHi) { if (hi < m) m = hi; }
-            return m;
-        };
+        const functor::clamp_to<T, HasLo, HasHi> fwd{lo, hi};
         float alpha = 0, beta = 0;
         if constexpr (HasLo && HasHi && properties::can_cast<T, float>) {
             alpha = static_cast<float>(lo);

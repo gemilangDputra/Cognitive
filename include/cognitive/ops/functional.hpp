@@ -7,10 +7,14 @@
 #include <type_traits>
 #include <utility>
 
+#include <cstdint>
+
+#include <cognitive/ops/arg_extrema.hpp>
 #include <cognitive/ops/dot.hpp>
 #include <cognitive/ops/extrema.hpp>
 #include <cognitive/ops/logical.hpp>
 #include <cognitive/ops/matmul.hpp>
+#include <cognitive/ops/norm.hpp>
 #include <cognitive/ops/reduce.hpp>
 #include <cognitive/tensor/declaration.hpp>
 
@@ -62,6 +66,31 @@ namespace cognitive {
     tensor<T> min(const tensor<T>& t) { return t.min(); }
     template<typename T> requires properties::can_less<T>
     tensor<T> min(const tensor<T>& t, std::ptrdiff_t dim, bool keepdim = false) { return t.min(dim, keepdim); }
+
+    template<typename T> requires properties::can_less<T>
+    tensor<std::int64_t> argmax(const tensor<T>& t) { return t.argmax(); }
+    template<typename T> requires properties::can_less<T>
+    tensor<std::int64_t> argmax(const tensor<T>& t, std::ptrdiff_t dim, bool keepdim = false) { return t.argmax(dim, keepdim); }
+    template<typename T> requires properties::can_less<T>
+    tensor<std::int64_t> argmin(const tensor<T>& t) { return t.argmin(); }
+    template<typename T> requires properties::can_less<T>
+    tensor<std::int64_t> argmin(const tensor<T>& t, std::ptrdiff_t dim, bool keepdim = false) { return t.argmin(dim, keepdim); }
+
+    /// p-norm (default 2) of everything or along `dim`; `length` is the Euclidean one, `distance` is `norm(a - b)`.
+    template<typename T> requires properties::can_float_math<T>
+    tensor<T> norm(const tensor<T>& t, double p = 2.0) { return t.norm(p); }
+    template<typename T> requires properties::can_float_math<T>
+    tensor<T> norm(const tensor<T>& t, double p, std::ptrdiff_t dim, bool keepdim = false) { return t.norm(p, dim, keepdim); }
+    template<typename T> requires properties::can_float_math<T>
+    tensor<T> length(const tensor<T>& t) { return t.length(); }
+    template<typename T> requires properties::can_float_math<T>
+    tensor<T> length(const tensor<T>& t, std::ptrdiff_t dim, bool keepdim = false) { return t.length(dim, keepdim); }
+    template<typename T> requires properties::can_float_math<T>
+    tensor<T> distance(const tensor<T>& a, const tensor<T>& b, double p = 2.0) { return a.distance(b, p); }
+    template<typename T> requires properties::can_float_math<T>
+    tensor<T> distance(const tensor<T>& a, const tensor<T>& b, double p, std::ptrdiff_t dim, bool keepdim = false) {
+        return a.distance(b, p, dim, keepdim);
+    }
 
     template<typename T> requires properties::truthy<T>
     bool all(const tensor<T>& t) { return t.all(); }

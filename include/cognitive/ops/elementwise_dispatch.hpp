@@ -9,6 +9,7 @@
 #include <cognitive/backend/onednn.hpp>
 #include <cognitive/backend/selection.hpp>
 #include <cognitive/backend/tags.hpp>
+#include <cognitive/ops/eigen_dispatch.hpp>
 #include <cognitive/ops/elementwise.hpp>
 #include <cognitive/ops/functors.hpp>
 #include <cognitive/ops/paired_read.hpp>
@@ -22,21 +23,19 @@
  * Elementwise.hpp holds the generic loops (any element type, any strides).
  * This header puts a backend in front of them:
  *
- *   automatic   oneDNN for large, packed `float` operands (see
+ *   automatic   oneDNN for large, packed `float` operands, else Eigen for large packed
+ *               `float` / `double` ones (see
  *               `backend::onednn_min_elements`), otherwise the generic loop;
  *   onednn      oneDNN or an error; operands that are not packed row-major are
  *               copied into packed form first;
  *   blas        only `add` / `subtract` of equal-shaped operands (copy + axpy),
  *               everything else is an error: BLAS has no element-wise kernels;
+ *   eigen       Eigen or an error: float / double, the operations in backend/eigen.hpp
+ *               (see ops/eigen_dispatch.hpp);
  *   native      the generic loop.
  */
 
 namespace cognitive::detail {
-    /// The tensor itself when it is one packed row-major run, else a packed copy.
-    template<typename T>
-    tensor<T> packed(const tensor<T>& t) {
-        return is_flat(t) ? t : map_apply(t, [](const T& x) { return x; });
-    }
 
 #if COGNITIVE_HAS_ONEDNN
     template<bool Explicit, class T, class Op>
@@ -114,11 +113,18 @@ namespace cognitive::detail {
 #else
             backend::detail_dispatch::not_compiled<B>(where);
 #endif
+        } else if constexpr (std::same_as<B, backend::lapack>) {
+            if constexpr (!config::has_lapack) backend::detail_dispatch::not_compiled<B>(where);
+            else backend::detail_dispatch::unsupported<B>(where, backend::to_string(Op::alg), "LAPACK only has solve / inv / det / svd");
+            return std::nullopt;
+        } else if constexpr (std::same_as<B, backend::eigen>) {
+            return eigen_binary_apply<true, T, Op>(a, b, where);
         } else {   // onednn or automatic
             constexpr bool explicit_onednn = std::same_as<B, backend::onednn>;
 #if COGNITIVE_HAS_ONEDNN
             if constexpr (backend::onednn_scalar<T>) {
-                return onednn_binary<explicit_onednn, T, Op>(a, b, where);
+                auto r = onednn_binary<explicit_onednn, T, Op>(a, b, where);
+                if (r || explicit_onednn) return r;
             } else if constexpr (explicit_onednn) {
                 backend::detail_dispatch::unsupported<B>(where, backend::to_string(Op::alg),
                                                          "the element type is not float");
@@ -126,7 +132,8 @@ namespace cognitive::detail {
 #else
             if constexpr (explicit_onednn) backend::detail_dispatch::not_compiled<B>(where);
 #endif
-            return std::nullopt;
+            if constexpr (!explicit_onednn) return eigen_binary_apply<false, T, Op>(a, b, where);   // automatic
+            else return std::nullopt;
         }
     }
 
@@ -150,6 +157,13 @@ namespace cognitive::detail {
                                                           "BLAS has no element-wise routine for it");
         } else if constexpr (std::same_as<B, backend::native>) {
             backend::note(backend::kind::native);
+            return map_apply(a, std::move(op));
+        } else if constexpr (std::same_as<B, backend::lapack>) {
+            if constexpr (!config::has_lapack) backend::detail_dispatch::not_compiled<B>(where);
+            else backend::detail_dispatch::unsupported<B>(where, backend::to_string(alg), "LAPACK only has solve / inv / det / svd");
+        } else if constexpr (std::same_as<B, backend::eigen>) {
+            if (auto fast = eigen_unary_apply<true, T, Op>(a, op, where)) return std::move(*fast);
+            backend::note(backend::kind::native);   // an empty tensor
             return map_apply(a, std::move(op));
         } else {   // onednn or automatic
             constexpr bool explicit_onednn = std::same_as<B, backend::onednn>;
@@ -181,6 +195,9 @@ namespace cognitive::detail {
 #else
             if constexpr (explicit_onednn) backend::detail_dispatch::not_compiled<B>(where);
 #endif
+            if constexpr (!explicit_onednn) {   // automatic
+                if (auto fast = eigen_unary_apply<false, T, Op>(a, op, where)) return std::move(*fast);
+            }
             backend::note(backend::kind::native);
             return map_apply(a, std::move(op));
         }

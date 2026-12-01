@@ -1,5 +1,4 @@
 build/
-playground/
 build-*/
 .cache/
 compile_commands.json

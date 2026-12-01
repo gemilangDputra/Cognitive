@@ -1,5 +1,5 @@
 # One executable per file; each is registered with CTest.
-foreach(name construct view reshape print thread ops error autograd blas parallel requires_grad logic reduce diag math inplace_views backend version)
+foreach(name construct view reshape print thread ops error autograd blas parallel requires_grad logic reduce diag math inplace_views backend version mathx linalg)
     add_executable(test_${name} test_${name}.cpp)
     target_link_libraries(test_${name} PRIVATE cognitive::cognitive cognitive_dev_flags)
     add_test(NAME ${name} COMMAND test_${name})

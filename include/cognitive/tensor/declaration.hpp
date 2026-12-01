@@ -2,6 +2,7 @@
 
 #include <concepts>
 #include <cstddef>
+#include <cstdint>
 #include <initializer_list>
 #include <memory>
 #include <optional>
@@ -318,6 +319,32 @@ namespace cognitive {
         tensor max(std::ptrdiff_t dim, bool keepdim = false) const requires properties::can_less<T>;
         tensor min() const requires properties::can_less<T>;
         tensor min(std::ptrdiff_t dim, bool keepdim = false) const requires properties::can_less<T>;
+        /// Index of the largest / smallest element: into the flattened row-major order (0-d), or along
+        /// `dim`. The first of equal elements wins (like `max`); an empty input is an error. No gradient.
+        tensor<std::int64_t> argmax() const requires properties::can_less<T>;
+        tensor<std::int64_t> argmax(std::ptrdiff_t dim, bool keepdim = false) const requires properties::can_less<T>;
+        tensor<std::int64_t> argmin() const requires properties::can_less<T>;
+        tensor<std::int64_t> argmin(std::ptrdiff_t dim, bool keepdim = false) const requires properties::can_less<T>;
+        /// p-norm over everything (0-d) or along `dim`: `p = 2` Euclidean, `1` sum of |x|, `+-inf` largest /
+        /// smallest |x|, `0` count of nonzeros, any other `p` is `(sum |x|^p)^(1/p)` (ops/norm.hpp).
+        /// The gradient at a zero norm is 0.
+        tensor norm(double p = 2.0) const requires properties::can_float_math<T>;
+        tensor norm(double p, std::ptrdiff_t dim, bool keepdim = false) const requires properties::can_float_math<T>;
+        /// Euclidean length: `norm(2)`.
+        tensor length() const requires properties::can_float_math<T>;
+        tensor length(std::ptrdiff_t dim, bool keepdim = false) const requires properties::can_float_math<T>;
+        /// Linear algebra on the last two dimensions (any leading dimensions are a batch); ops/linalg.hpp.
+        /// `a.solve(b)` is `x` with `a x = b` (`b` is `n x k`, or a vector for a 2-d `a`); `inv`, `det` and the
+        /// reduced `svd` (`u`, `s`, `vh`) follow. `solve`, `inv` and `det` carry gradients, `svd` does not.
+        /// Backends: LAPACK, Eigen, native (`cognitive::solve<backend::lapack>(a, b)`).
+        tensor solve(const tensor& b) const requires properties::can_float_math<T>;
+        tensor inv() const requires properties::can_float_math<T>;
+        tensor det() const requires properties::can_float_math<T>;
+        svd_result<T> svd() const requires properties::can_float_math<T>;
+        /// `norm(*this - other, p)` (broadcast).
+        tensor distance(const tensor& other, double p = 2.0) const requires properties::can_float_math<T>;
+        tensor distance(const tensor& other, double p, std::ptrdiff_t dim, bool keepdim = false) const
+            requires properties::can_float_math<T>;
         /// Inner product, numpy `dot` for up to 2 dimensions: 1-d . 1-d is a
         /// 0-d tensor, 2-d operands multiply as matrices, a 0-d operand scales.
         tensor dot(const tensor& other) const
@@ -387,6 +414,29 @@ namespace cognitive {
         tensor ceil() const requires properties::can_float_math<T>;
         tensor trunc() const requires properties::can_float_math<T>;
         tensor round() const requires properties::can_float_math<T>;
+        /// Trigonometric, hyperbolic and their inverses (ops/trig.hpp). Radians; asin / acos / atanh are NaN
+        /// outside their domain. The gradient is the usual derivative.
+        tensor sin() const requires properties::can_float_math<T>;
+        tensor cos() const requires properties::can_float_math<T>;
+        tensor tan() const requires properties::can_float_math<T>;
+        tensor asin() const requires properties::can_float_math<T>;
+        tensor acos() const requires properties::can_float_math<T>;
+        tensor atan() const requires properties::can_float_math<T>;
+        tensor sinh() const requires properties::can_float_math<T>;
+        tensor cosh() const requires properties::can_float_math<T>;
+        tensor tanh() const requires properties::can_float_math<T>;
+        tensor asinh() const requires properties::can_float_math<T>;
+        tensor acosh() const requires properties::can_float_math<T>;
+        tensor atanh() const requires properties::can_float_math<T>;
+        /// cbrt, rsqrt (`1 / sqrt(x)`), reciprocal (`1 / x`), sigmoid (`1 / (1 + exp(-x))`), log2, log10, exp2
+        /// (ops/unary_extra.hpp).
+        tensor cbrt() const requires properties::can_float_math<T>;
+        tensor rsqrt() const requires properties::can_float_math<T>;
+        tensor reciprocal() const requires properties::can_float_math<T>;
+        tensor sigmoid() const requires properties::can_float_math<T>;
+        tensor log2() const requires properties::can_float_math<T>;
+        tensor log10() const requires properties::can_float_math<T>;
+        tensor exp2() const requires properties::can_float_math<T>;
         /// `min(max(x, lo), hi)`; the gradient is 1 where `lo <= x <= hi`, else 0.
         tensor clamp(const T& lo, const T& hi) const requires properties::can_order<T>;
         tensor clamp_min(const T& lo) const requires properties::can_order<T>;
@@ -400,6 +450,12 @@ namespace cognitive {
         template<class S>
             requires (!properties::tensor_like<S> && std::convertible_to<S, T> && properties::can_order<T>)
         tensor minimum(const S& s) const { return minimum(full({}, static_cast<T>(s))); }
+        /// `x ^ e` element-wise (broadcast), `e` a tensor or a number; gradient flows to both. Eigen
+        /// accelerates float / double: `cognitive::pow<backend::eigen>(x, e)` (ops/power.hpp).
+        tensor pow(const tensor& exponent) const requires properties::can_float_math<T>;
+        template<class S>
+            requires (!properties::tensor_like<S> && std::convertible_to<S, T> && properties::can_float_math<T>)
+        tensor pow(const S& exponent) const { return pow(full({}, static_cast<T>(exponent))); }
 
         // ---- in-place element-wise math (ops/inplace_math.hpp) -------------
         // Write through every handle on the storage (like `+=`): a tensor that requires
@@ -415,6 +471,25 @@ namespace cognitive {
         tensor& ceil_() requires properties::can_float_math<T>;
         tensor& trunc_() requires properties::can_float_math<T>;
         tensor& round_() requires properties::can_float_math<T>;
+        tensor& sin_() requires properties::can_float_math<T>;
+        tensor& cos_() requires properties::can_float_math<T>;
+        tensor& tan_() requires properties::can_float_math<T>;
+        tensor& asin_() requires properties::can_float_math<T>;
+        tensor& acos_() requires properties::can_float_math<T>;
+        tensor& atan_() requires properties::can_float_math<T>;
+        tensor& sinh_() requires properties::can_float_math<T>;
+        tensor& cosh_() requires properties::can_float_math<T>;
+        tensor& tanh_() requires properties::can_float_math<T>;
+        tensor& asinh_() requires properties::can_float_math<T>;
+        tensor& acosh_() requires properties::can_float_math<T>;
+        tensor& atanh_() requires properties::can_float_math<T>;
+        tensor& cbrt_() requires properties::can_float_math<T>;
+        tensor& rsqrt_() requires properties::can_float_math<T>;
+        tensor& reciprocal_() requires properties::can_float_math<T>;
+        tensor& sigmoid_() requires properties::can_float_math<T>;
+        tensor& log2_() requires properties::can_float_math<T>;
+        tensor& log10_() requires properties::can_float_math<T>;
+        tensor& exp2_() requires properties::can_float_math<T>;
         tensor& clamp_(const T& lo, const T& hi) requires properties::can_order<T>;
         tensor& clamp_min_(const T& lo) requires properties::can_order<T>;
         tensor& clamp_max_(const T& hi) requires properties::can_order<T>;
@@ -426,6 +501,11 @@ namespace cognitive {
         template<class S>
             requires (!properties::tensor_like<S> && std::convertible_to<S, T> && properties::can_order<T>)
         tensor& minimum_(const S& s) { return minimum_(full({}, static_cast<T>(s))); }
+        /// `x = x ^ e` in place, `e` a tensor (broadcast to `x`) or a number; nothing is recorded for autograd.
+        tensor& pow_(const tensor& exponent) requires properties::can_float_math<T>;
+        template<class S>
+            requires (!properties::tensor_like<S> && std::convertible_to<S, T> && properties::can_float_math<T>)
+        tensor& pow_(const S& exponent) { return pow_(full({}, static_cast<T>(exponent))); }
 
     private:
         friend struct autograd::access;

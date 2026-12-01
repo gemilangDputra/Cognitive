@@ -35,6 +35,7 @@
 
 namespace cognitive::functor {
     struct abs {
+        static constexpr backend::eigen_unary eigen_op = backend::eigen_unary::abs;
         static constexpr backend::unary_alg alg = backend::unary_alg::abs;
         template<class T> T operator()(const T& x) const {
             if constexpr (std::is_floating_point_v<T>) return static_cast<T>(std::fabs(x));
@@ -43,6 +44,7 @@ namespace cognitive::functor {
         }
     };
     struct sign {
+        static constexpr backend::eigen_unary eigen_op = backend::eigen_unary::sign;
         template<class T> T operator()(const T& x) const {
             if constexpr (std::numeric_limits<T>::has_quiet_NaN) { if (x != x) return x; }
             if constexpr (std::is_unsigned_v<T>) return T{} < x ? T{1} : T{};
@@ -50,12 +52,14 @@ namespace cognitive::functor {
         }
     };
     struct square {
+        static constexpr backend::eigen_unary eigen_op = backend::eigen_unary::square;
         static constexpr backend::unary_alg alg = backend::unary_alg::square;
         template<class T> T operator()(const T& x) const { return static_cast<T>(x * x); }
     };
 
 #define COGNITIVE_FLOAT_FUNCTOR(NAME, STD_FN, ALG)                                                 \
     struct NAME {                                                                                  \
+        static constexpr backend::eigen_unary eigen_op = backend::eigen_unary::NAME;               \
         static constexpr backend::unary_alg alg = backend::unary_alg::ALG;                         \
         template<class T> T operator()(const T& x) const {                                         \
             if constexpr (std::is_floating_point_v<T>) return static_cast<T>(std::STD_FN(x));      \

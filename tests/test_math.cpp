@@ -8,12 +8,14 @@ using cognitive::shape_t;
 using cognitive::tensor;
 namespace autograd = cognitive::autograd;
 namespace be = cognitive::backend;
+namespace cfg = cognitive::config;
 
 static constexpr double qnan = std::numeric_limits<double>::quiet_NaN();
 
 template<class T> concept has_abs = requires(tensor<T> t) { t.abs(); };
 template<class T> concept has_sqrt = requires(tensor<T> t) { t.sqrt(); };
 template<class T> concept has_maximum = requires(tensor<T> t) { t.maximum(t); };
+template<class T> concept has_pow = requires(tensor<T> t) { t.pow(t); };
 
 static void unary() {
     tensor<double> a({{-1.5, 2.0}, {0.0, 3.25}});
@@ -54,6 +56,61 @@ static void unary() {
     tensor<double> f({1.5}, autograd::requires_grad);
     f.floor().sum().backward();
     CHECK_VALUES(*f.grad(), {0});
+}
+
+static void power() {
+    tensor<double> a({{1.0, 2.0}, {3.0, 4.0}});
+    CHECK_VALUES(a.pow(2.0), {1, 4, 9, 16});
+    CHECK_VALUES(a.pow(2), {1, 4, 9, 16});                              // an int exponent converts
+    CHECK_VALUES(cognitive::pow(a, 0.5), {1, std::sqrt(2.0), std::sqrt(3.0), 2});
+    CHECK_VALUES(cognitive::pow(2.0, a), {2, 4, 8, 16});                // number ^ tensor
+    CHECK_VALUES(a.pow(tensor<double>({1.0, 2.0})), {1, 4, 3, 16});     // broadcast
+    CHECK_VALUES(cognitive::pow(tensor<double>::from_flat({2, 1}, std::vector<double>{2.0, 3.0}), tensor<double>({1.0, 2.0})), {2, 4, 3, 9});
+    CHECK_VALUES(a.transpose(0, 1).pow(2.0), {1, 9, 4, 16});            // strided input
+    CHECK(a.pow(tensor<double>({1.0, 2.0})).shape() == a.shape());
+    CHECK_THROWS(a.pow(tensor<double>({1.0, 2.0, 3.0})), std::invalid_argument);
+    CHECK_VALUES(tensor<double>({0.0, 4.0, -8.0}).pow(tensor<double>({0.0, 0.5, 1.0 / 3})), {1, 2, qnan});
+    CHECK_VALUES(tensor<float>({1.0f, 2.0f}).pow(2), {1, 4});
+
+    // the element type needs a fraction (same rule as sqrt), and the backend can be named
+    static_assert(has_pow<double> && has_pow<float> && !has_pow<int>);
+    CHECK_VALUES(cognitive::pow<be::native>(a, 2.0), {1, 4, 9, 16});
+    CHECK(be::last_used() == be::kind::native);
+    if constexpr (cfg::has_blas) CHECK_THROWS(cognitive::pow<be::blas>(a, a), std::invalid_argument);
+    else CHECK_THROWS(cognitive::pow<be::blas>(a, a), std::logic_error);
+    if constexpr (cfg::has_onednn) CHECK_THROWS(cognitive::pow<be::onednn>(a, a), std::invalid_argument);
+    else CHECK_THROWS(cognitive::pow<be::onednn>(a, a), std::logic_error);
+
+    // in place: a number or a tensor exponent (broadcast to the target), the target keeps its shape
+    tensor<double> ip({1.0, 2.0, 3.0, 4.0});
+    ip.pow_(2.0).pow_(0.5);
+    CHECK_VALUES(ip, {1, 2, 3, 4});
+    auto grid = tensor<double>::from_flat({2, 2}, std::vector<double>{1.0, 2.0, 3.0, 4.0});
+    grid.pow_(tensor<double>({2.0, 1.0}));
+    CHECK_VALUES(grid, {1, 2, 9, 4});
+    CHECK_VALUES(tensor<float>({2.0f, 3.0f}).pow_(2), {4, 9});
+    CHECK_THROWS(tensor<double>({1.0, 2.0}).pow_(tensor<double>::full({2, 2}, 1.0)), std::invalid_argument);   // would grow the target
+
+    // gradients: d/dx = e x^(e-1), d/de = x^e ln x, each summed back to its operand's shape
+    tensor<double> x({2.0, 3.0}, autograd::requires_grad);
+    x.pow(3.0).sum().backward();
+    CHECK_VALUES(*x.grad(), {12, 27});
+    tensor<double> e({2.0, 3.0}, autograd::requires_grad);
+    cognitive::pow(2.0, e).sum().backward();
+    CHECK_VALUES(*e.grad(), {4 * std::log(2.0), 8 * std::log(2.0)});
+    tensor<double> base({2.0, 3.0}, autograd::requires_grad);
+    auto expo = tensor<double>::from_flat({2, 1}, std::vector<double>{1.0, 2.0}, autograd::requires_grad);   // broadcast to 2x2
+    cognitive::pow(base, expo).sum().backward();
+    CHECK_VALUES(*base.grad(), {5, 7});                                 // sum_i e_i b_j^(e_i - 1)
+    CHECK(base.grad()->shape() == base.shape() && expo.grad()->shape() == expo.shape());
+    CHECK_VALUES(*expo.grad(), {2 * std::log(2.0) + 3 * std::log(3.0), 4 * std::log(2.0) + 9 * std::log(3.0)});
+    // 0^0 and 0^e must not turn into NaN (0 * inf)
+    tensor<double> zero({0.0}, autograd::requires_grad);
+    zero.pow(0.0).sum().backward();
+    CHECK_VALUES(*zero.grad(), {0});
+    tensor<double> ze({2.0}, autograd::requires_grad);
+    cognitive::pow(0.0, ze).sum().backward();
+    CHECK_VALUES(*ze.grad(), {0});
 }
 
 static void pairwise() {
@@ -184,6 +241,7 @@ static void free_functions() {
 int main() {
     cognitive::log::set_level(spdlog::level::off);
     unary();
+    power();
     pairwise();
     clamping();
     inplace_math();

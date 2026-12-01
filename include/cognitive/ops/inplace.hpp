@@ -2,6 +2,7 @@
 
 #include <cognitive/autograd/mode.hpp>
 #include <cognitive/backend/blas.hpp>
+#include <cognitive/backend/eigen.hpp>
 #include <cognitive/backend/onednn.hpp>
 #include <cognitive/backend/selection.hpp>
 #include <cognitive/detail/iterate.hpp>
@@ -52,10 +53,11 @@ namespace cognitive {
         T* po = out.data();
 
         // Accelerators: the target must be one packed row-major run.
-        if constexpr (functor::has_binary_alg<Op>) {
+        if constexpr (functor::has_binary_alg<Op> || functor::has_eigen_binary<Op>) {
             if (layout_ == cognitive::layout::row_major && properties::is_contiguous(*this)) {
                 [[maybe_unused]] const std::size_t n = size_;
-                [[maybe_unused]] constexpr backend::binary_alg alg = Op::alg;
+                [[maybe_unused]] constexpr backend::binary_alg alg = functor::binary_alg_of<Op>();
+                if constexpr (functor::has_binary_alg<Op>) {   // BLAS and oneDNN
 #if COGNITIVE_HAS_BLAS
                 if constexpr (backend::blas_scalar<T>) {
                     if (backend::blas_enabled()) {
@@ -81,6 +83,23 @@ namespace cognitive {
                         if (backend::binary(alg, Op::commutative, dst, geo_.shape, pi + source.offset(), source.shape(),
                                             dst, geo_.shape)) {
                             backend::note(backend::kind::onednn);
+                            return;
+                        }
+                    }
+                }
+#endif
+                }
+#if COGNITIVE_HAS_EIGEN
+                if constexpr (backend::eigen_scalar<T>) {
+                    constexpr backend::eigen_binary kind = functor::eigen_binary_of<Op>();
+                    if constexpr (kind != backend::eigen_binary::none) {
+                        // The source is one value or one packed run of the target's shape.
+                        const bool number = source.size() == 1;
+                        const bool full = source.shape() == geo_.shape && detail::is_flat(source);
+                        if (backend::eigen_enabled() && n >= backend::eigen_min_elements && (number || full)) {
+                            T* dst = po + geo_.offset;   // the target is also the first operand: element i only touches i
+                            backend::binary<kind>(dst, false, pi + source.offset(), number, dst, n);
+                            backend::note(backend::kind::eigen);
                             return;
                         }
                     }

@@ -95,4 +95,10 @@ namespace cognitive::detail {
     /// `out = op(a)` element by element, same element type.
     template<typename T, typename Op>
     tensor<T> map_apply(const tensor<T>& a, Op op) { return map_to<T>(a, std::move(op)); }
+
+    /// The tensor itself when it is one packed row-major run, else a packed copy.
+    template<typename T>
+    tensor<T> packed(const tensor<T>& t) {
+        return is_flat(t) ? t : map_apply(t, [](const T& x) { return x; });
+    }
 }

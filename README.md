@@ -1,14 +1,36 @@
-# Cognitive
+Cognitive
 
-A header-only **C++20** tensor library (v0.5.0): numpy-style construction and views,
-broadcasting, `+ - * /` (also `+= -= *= /=`), comparisons and boolean logic,
-`sum` / `mean` / `max` / `min` / `dot` / `all` / `any`, element-wise `abs` / `maximum` / `minimum` / `clamp` / `sqrt` / ...,
-`eye` / `diag`, `matmul` (native kernel plus optional BLAS and oneDNN backends, selectable per call),
-reverse-mode autograd with `no_grad`, a pretty printer, and a
-catalogued error/warning system built on spdlog. Any element type works
-(duck typing).
+A header-only C++20 tensor library built for numerical computing, experimentation, research, and simulation.
 
-```cpp
+Cognitive features its own tensor engine with shared-storage memory management, NumPy-style construction and views, broadcasting, mathematical operations, and reverse-mode automatic differentiation (Autograd).
+
+Designed with extensibility and performance in mind, Cognitive supports optional computational acceleration through BLAS, oneDNN, and LAPACK, while retaining its own native execution kernels. Backend dispatch allows operations to select an appropriate implementation automatically or use an explicitly selected backend.
+
+Cognitive is intended to be more than a tensor library. It serves as a computational playground for exploring ideas, a foundation for research and experimentation, and a platform for numerical computing and simulation.
+
+Project Vision
+
+Cognitive is designed to evolve into a modular computational library. Beyond its tensor engine and core operations, future development may introduce specialized modules such as:
+
+- FFT — Fast Fourier Transform and signal processing.
+- Neural Networks — Neural network building blocks and deep learning operations.
+- Vision — Computer vision and image processing.
+- And more — Additional computational modules as the project evolves.
+
+These modules represent the project's long-term direction and are not necessarily available in the current release.
+
+Highlights
+
+- Tensor Engine — NumPy-style tensor construction, shared storage, views, indexing, slicing, and broadcasting.
+- Autograd — Reverse-mode automatic differentiation with gradient tracking and no-grad execution.
+- Native Kernels — Built-in implementations that work independently of external acceleration libraries.
+- Accelerated Backends — Optional BLAS and oneDNN integration with automatic or explicit backend selection.
+- Extensible Element Types — Operations constrained by the capabilities of their element types rather than a fixed set of numeric types.
+- Modular Architecture — A foundation for future specialized computational modules.
+- Developer Playground — An optional development environment for experimenting with Cognitive.
+
+Quick Example
+
 #include <iostream>
 #include <cognitive/cognitive.hpp>
 
@@ -17,364 +39,798 @@ int main() {
     namespace autograd = cognitive::autograd;
 
     tensor<double> x({{1, 2}, {3, 4}});
-    tensor<double> w({{0.5, -1}, {2, 0.25}}, autograd::requires_grad);
+    tensor<double> w({{0.5, -1}, {2, 0.25}},
+                     autograd::requires_grad);
 
-    auto loss = (x.matmul(w) * 2.0).sum();       // recorded in the graph
-    loss.backward();                             // d loss / d w
+    auto loss = (x.matmul(w) * 2.0).sum();
+    loss.backward();
+
     std::cout << *w.grad() << '\n';
 
     {
-        autograd::no_grad_guard guard;           // inference: nothing is recorded
+        autograd::no_grad_guard guard;
         auto y = x.matmul(w);
     }
 }
-```
 
-## Build
+Dependencies
 
-```sh
-cmake -S . -B build && cmake --build build && ctest --test-dir build
-```
+Cognitive uses a combination of required and optional dependencies.
 
-Requires CMake >= 3.18, a C++20 compiler (tested with GCC 13) and
-[spdlog](https://github.com/gabime/spdlog) (>= 1.9): found with
-`find_package(spdlog)`, otherwise downloaded at configure time (header-only
-flavour, nothing extra to link).
+Dependency| Requirement| Purpose
+C++20 Compiler| Required| Language standard
+CMake >= 3.18| Required| Build configuration
+spdlog >= 1.9| Required| Logging and reporting system
+BLAS| Optional| Accelerated numerical operations
+oneDNN| Optional| Optimized tensor operations
+Eigen| Optional| Additional numerical computing dependency
+LAPACK| Optional| Linear algebra routines
 
-| Option | Default | Meaning |
-| --- | --- | --- |
-| `COGNITIVE_USE_BLAS` | `OFF` | Enable the BLAS backend: `gemm`, `gemv`, `dot`, `axpy`, `scal` (see below). |
-| `COGNITIVE_USE_LAPACK` | `OFF` | Link LAPACK (implies BLAS). Not used by any operation yet. |
-| `COGNITIVE_USE_ONEDNN` | `OFF` | Enable the oneDNN backend: `matmul`, binary and eltwise primitives (`float`). |
-| `COGNITIVE_USE_EIGEN` | `OFF` | Link Eigen. Not used by any operation yet. |
-| `COGNITIVE_FETCH_SPDLOG` | `ON` | Download spdlog when `find_package` cannot find it. |
-| `COGNITIVE_SANITIZER` | | `address`, `undefined` or `thread`. |
+spdlog is the only mandatory third-party library. If it cannot be found through "find_package", CMake can download it automatically when "COGNITIVE_FETCH_SPDLOG" is enabled.
 
-There is no thread-limit option any more (`COGNITIVE_MAX_THREADS` and `config::max_threads()` were removed in
-0.5.0): the native kernels size themselves from the hardware, and BLAS / oneDNN use their own pools
-(`OPENBLAS_NUM_THREADS`, `OMP_NUM_THREADS`, ...).
+Optional backends and dependencies are only enabled when explicitly requested.
 
-## Backends: native first, accelerators optional, selectable per call
+Build
 
-Everything works with the built-in kernels. BLAS and oneDNN are *accelerators*: compiled in only when asked
-for, never required. A backend is a tag type, and every backend-aware operation takes it as a template argument:
+Basic Build
 
-| Tag | Meaning |
-| --- | --- |
-| `backend::automatic` | **the default**: best compiled-in backend that can take the call, else native; never fails because of a backend |
-| `backend::native` | the built-in kernels: any element type, any layout |
-| `backend::blas` | CBLAS (`float`, `double`) |
-| `backend::onednn` | oneDNN (`float`) |
+cmake -S . -B build
+cmake --build build
+ctest --test-dir build
 
-```cpp
+This builds Cognitive with its native implementation and required dependencies.
+
+Build with Accelerators
+
+cmake -S . -B build \
+    -DCOGNITIVE_USE_BLAS=ON \
+    -DCOGNITIVE_USE_ONEDNN=ON
+
+cmake --build build
+
+CMake Options
+
+Option| Default| Meaning
+"COGNITIVE_USE_BLAS"| "OFF"| Enable BLAS acceleration
+"COGNITIVE_USE_LAPACK"| "OFF"| Enable LAPACK integration (implies BLAS)
+"COGNITIVE_USE_ONEDNN"| "OFF"| Enable oneDNN backend
+"COGNITIVE_USE_EIGEN"| "OFF"| Enable Eigen integration
+"COGNITIVE_FETCH_SPDLOG"| "ON"| Download spdlog when "find_package" cannot find it
+"DCOGNITIVE_BUILD_PLAYGROUND"| "OFF"| Build the developer Playground
+"COGNITIVE_SANITIZER"| —| Enable "address", "undefined", or "thread" sanitizer
+
+The Playground is a development-only target. It is intended for experimenting with the library, testing ideas, and running temporary development code. It is not required to use Cognitive as a dependency.
+
+Developer Playground
+
+To build the Playground:
+
+cmake -S . -B build \
+    -DDCOGNITIVE_BUILD_PLAYGROUND=ON
+
+cmake --build build --target playground
+
+Run it:
+
+./build/playground/playground
+
+The Playground is optional and can be disabled for normal library builds.
+
+Threading
+
+There is no thread-limit option anymore ("COGNITIVE_MAX_THREADS" and "config::max_threads()" were removed in 0.5.0).
+
+Native kernels determine their thread usage based on available hardware resources, while external acceleration libraries manage their own thread pools.
+
+Examples of environment variables used by external libraries:
+
+OPENBLAS_NUM_THREADS=4
+OMP_NUM_THREADS=4
+
+---
+
+Backends: Native First, Accelerators Optional
+
+Everything works with the built-in native kernels. BLAS and oneDNN are optional accelerators: they are compiled in only when requested and are never required for basic functionality.
+
+A backend is represented by a tag type, and backend-aware operations accept it as a template argument.
+
+Tag| Meaning
+"backend::automatic"| Default. Selects the best compiled-in backend that can handle the operation, otherwise native
+"backend::native"| Built-in kernels; supports any compatible element type and layout
+"backend::blas"| CBLAS; supports "float" and "double"
+"backend::onednn"| oneDNN; supports "float"
+"backend::eigen"| Eigen; supports "float" and "double" (see the Eigen Backend section for the operations)
+"backend::lapack"| LAPACK; solve, inv, det and svd for "float" and "double" (see the Linear Algebra section)
+
+Backend Selection
+
 namespace be = cognitive::backend;
-auto c = a.matmul(b);                          // automatic
-auto c = cognitive::matmul<be::blas>(a, b);    // strict: BLAS or an error
-auto c = a.matmul<be::native>(b);              // member form
-auto s = cognitive::add<be::onednn>(x, y);     // also subtract, multiply, divide, maximum, minimum, abs, square, sqrt, exp, ln, clamp, dot
-```
 
-An explicit backend is strict: when it is not compiled in (`std::logic_error`), or cannot take the element
-type or operand layout (`std::invalid_argument`), the call reports an error instead of running somewhere else.
-`be::last_used()` tells which backend ran the last operation on this thread (tests, diagnostics), and the run-time
-switches only steer `automatic`:
+auto c = a.matmul(b);                       // automatic
+auto c = cognitive::matmul<be::blas>(a, b); // strict BLAS
+auto c = a.matmul<be::native>(b);           // native member form
 
-```cpp
-be::enable_blas(false);      // automatic no longer picks BLAS
-be::enable_onednn(false);    // ... nor oneDNN
-```
+auto s = cognitive::add<be::onednn>(x, y);
 
-**BLAS** is used as well as the library can: the shape picks the routine (`dot` for `1xK . Kx1`, `gemv` for
-matrix . vector and vector . matrix, `gemm` otherwise); transposes and row/column slices go in without a copy
-(leading dimensions); a batch times one shared matrix becomes **one** big `gemm`; `+=` / `-=` of equal shapes
-use `axpy`, `*=` by a scalar and `neg_()` use `scal`, and `add` / `subtract` use `copy` + `axpy`.
+Other backend-aware operations include:
 
-**oneDNN** runs `matmul` (arbitrary strides, batches), the binary primitives (`add sub mul div max min`, with
-broadcasting) and the eltwise primitives (`abs square sqrt exp log clip`). Primitives are cached per thread by
-shape. On `automatic` it takes large products and large packed `float` tensors only (`backend::onednn_min_elements`);
-below that the call overhead is not worth it.
+- "add"
+- "subtract"
+- "multiply"
+- "divide"
+- "maximum"
+- "minimum"
+- "abs"
+- "square"
+- "sqrt"
+- "exp"
+- "ln"
+- "clamp"
+- "dot"
+- "matmul"
 
-`automatic` order for `matmul`: BLAS, then oneDNN (large products), then native. Header / symbol overrides:
+An explicitly selected backend is strict:
 
-```sh
-cmake -B build -DCOGNITIVE_USE_BLAS=ON -DBLA_VENDOR=OpenBLAS -DCOGNITIVE_USE_ONEDNN=ON
-#   -DCMAKE_CXX_FLAGS='-DCOGNITIVE_CBLAS_HEADER=<mkl_cblas.h>'
-#   -DCMAKE_CXX_FLAGS='-DCOGNITIVE_CBLAS_PREFIX=scipy_'
-```
+- If it is not compiled in, the operation throws "std::logic_error".
+- If it cannot handle the element type or operand layout, the operation throws "std::invalid_argument".
+- It never silently falls back to another backend.
 
-The native kernel uses an `i-k-j` loop (vectorisable) and splits rows across threads for large products;
-non-arithmetic element types use a generic dot product that needs no zero.
+"backend::last_used()" reports which backend executed the last operation on the current thread. This is useful for tests and diagnostics.
 
-## Layout: one file, one responsibility
+Runtime switches only affect automatic selection:
 
-```
+be::enable_blas(false);
+be::enable_onednn(false);
+
+BLAS Backend
+
+BLAS is used according to the operation shape and layout.
+
+For matrix multiplication:
+
+- "dot" is used for "1xK . Kx1".
+- "gemv" is used for matrix-vector and vector-matrix operations.
+- "gemm" is used for general matrix multiplication.
+- Transposes and row/column slices are passed without copying through leading dimensions.
+- A batch multiplied by one shared matrix becomes one larger "gemm".
+
+Other accelerated operations:
+
+- "+=" and "-=" on equal shapes use "axpy".
+- Scalar "*=" and "neg_()" use "scal".
+- "add" and "subtract" use "copy" and "axpy".
+
+oneDNN Backend
+
+oneDNN supports:
+
+- "matmul", including arbitrary strides and batches.
+- Binary primitives: "add", "sub", "mul", "div", "max", "min".
+- Broadcasting for binary operations.
+- Element-wise primitives: "abs", "square", "sqrt", "exp", "log", "clip".
+
+Primitives are cached per thread by shape.
+
+Automatic dispatch selects oneDNN for sufficiently large products and large packed "float" tensors. Smaller operations may remain on native kernels because oneDNN dispatch overhead can outweigh the computational benefit.
+
+The threshold is controlled by "backend::onednn_min_elements".
+
+Eigen Backend
+
+Eigen runs, for "float" and "double":
+
+- "matmul" and "dot": 2-d, batched and broadcast, vectors, strided and expanded operands
+- element-wise "add", "subtract", "multiply", "divide", "maximum", "minimum" and "pow" (maximum and minimum propagate NaN like the generic loop)
+- element-wise "abs", "sign", "square", "sqrt", "exp", "ln", "floor", "ceil", "round" (half to even), "clamp", "clamp_min" and "clamp_max"
+- element-wise "sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh", "rsqrt", "reciprocal", "sigmoid", "log2" and "log10"
+- "solve", "inv", "det" and "svd" (see the Linear Algebra section)
+- the in-place forms of the above ("+=", "*=", "maximum_", "sqrt_", "clamp_", "pow_" and so on)
+
+There is no Eigen kernel for "trunc", "cbrt", "exp2", "neg" and the reductions; they run on the generic loop, and "trunc<backend::eigen>" reports an error.
+
+Operands are broadcast and packed as needed; a single-value operand is passed as a number. Automatic dispatch uses Eigen after BLAS and oneDNN, only for large packed operands ("backend::eigen_min_elements" elements, "backend::eigen_min_matmul_work" multiply-adds for matmul) and never makes a hidden copy; broadcast operands stay on the generic loop. Switch it off with "be::enable_eigen(false)". An explicit "<backend::eigen>" is strict: it reports an error if Eigen is not compiled in, the element type is not "float" or "double", or Eigen has no kernel for the operation. Enable it with "-DCOGNITIVE_USE_EIGEN=ON".
+
+Automatic Matmul Dispatch
+
+The automatic selection order for "matmul" is:
+
+1. BLAS
+2. oneDNN (for sufficiently large products)
+3. Native
+
+Backend Configuration
+
+Example configuration with OpenBLAS and oneDNN:
+
+cmake -S . -B build \
+    -DCOGNITIVE_USE_BLAS=ON \
+    -DBLA_VENDOR=OpenBLAS \
+    -DCOGNITIVE_USE_ONEDNN=ON
+
+Header and symbol overrides:
+
+-DCMAKE_CXX_FLAGS='-DCOGNITIVE_CBLAS_HEADER=<mkl_cblas.h>'
+-DCMAKE_CXX_FLAGS='-DCOGNITIVE_CBLAS_PREFIX=scipy_'
+
+Native Kernel
+
+The native matrix multiplication kernel uses an "i-k-j" loop for better vectorization and splits rows across threads for sufficiently large products.
+
+Non-arithmetic element types use a generic dot product implementation that does not require a zero value.
+
+---
+
+Layout: One File, One Responsibility
+
+Cognitive uses a modular internal header structure. Each file is designed to have a focused responsibility.
+
 include/cognitive/
   cognitive.hpp         umbrella
   config.hpp            compile-time configuration
+
   core/                 shape_t, geometry, layout, slice, shape_text
-  log/                  severity, codes (the archive), logger (spdlog), report (raise/warn/info)
-  shape/                pure geometry functions: validate, broadcast, views, reshape
-  memory/               allocator, aligned_deleter, storage (reader/writer locked)
-  autograd/             mode (no_grad), node, record, engine (backward), requires_grad tag
-  tensor/               declaration.hpp (the class, no definitions), tensor.hpp (public:
-                        declaration + every definition) and one file per responsibility:
-                        constructors, factories, range_factories, random_factories,
-                        access, views, reshape, copy, autograd_api, element_ref, indexing
-  ops/                  elementwise (kernels), elementwise_dispatch (backend in front of them),
-                        functors, accumulate, reduce_dim (kernel), arithmetic, inplace,
-                        compare, logical (! && || & | ^, all, any), reduce (sum, mean),
-                        extrema (max, min), pairwise (maximum, minimum), clamp, unary_math
-                        (abs, sign, square, sqrt, exp, log, floor, ceil, trunc, round),
-                        inplace_math (the same, writing into the tensor), dot, matmul_plan,
-                        matmul_native, matmul (dispatch + autograd), functional (free functions),
-                        paired_read
-  backend/              tags (automatic / native / blas / onednn), selection (run-time switches,
-                        last_used), dispatch (matmul), blas (gemm gemv dot axpy scal copy),
-                        onednn (matmul, binary, eltwise), algorithms
-  detail/               iterate (n-ary strided walk), nested_list, random, parallel
-  properties/           is_contiguous, duck-typing concepts, one topic per file: is_can_binary (can_add/sub/mul/div),
-                        is_can_unary (can_neg), is_can_compare (can_equal/less/..., truthy), is_can_cast (can_cast,
-                        can_print, keeps_fraction), is_number_like (number_like, fractional_number, whole_number,
-                        can_mean), is_can_math (can_order, can_abs, can_sign, can_square, can_float_math);
-                        is_can_arithmetic includes them all, so the old include keeps working
+
+  log/                  severity, codes, logger, report
+
+  shape/                pure geometry functions:
+                        validate, broadcast, views, reshape
+
+  memory/               allocator, aligned_deleter, storage
+
+  autograd/             mode, node, record, engine, requires_grad
+
+  tensor/               tensor declaration and implementation:
+                        constructors, factories, access, views,
+                        reshape, copy, autograd_api, indexing
+
+  ops/                  elementwise, dispatch, functors, reductions,
+                        arithmetic, inplace, compare, logical,
+                        extrema, clamp, unary_math, dot, matmul,
+                        functional, paired_read
+
+  backend/              tags, selection, dispatch, blas, onednn, eigen, lapack, eigen_linalg,
+                        algorithms
+
+  detail/               iterate, nested_list, random, parallel
+
+  properties/           duck-typing concepts and type capabilities
+
   io/                   print_option, formatting, operator<<
-```
 
-Views are pure functions `geometry -> geometry` (`shape/`), independent of the
-element type; `tensor<T>` only wraps them and attaches autograd.
+Architecture Principles
 
-**Include graph.** Every definition header includes `tensor/declaration.hpp` plus
-exactly what it uses, never `tensor/tensor.hpp`, so there is no include cycle and
-each header compiles alone and twice in a row. This is enforced: the CTest test
-`header_self_contained` builds one generated translation unit per header. Use
-`<cognitive/cognitive.hpp>` (or `tensor/tensor.hpp`) in your code; the other headers
-are the parts it is made of.
+Views are implemented as pure functions:
 
-## The tensor
+"geometry -> geometry"
 
-A tensor is a *handle* (geometry + shared storage + graph node). Copying it, like
-every view function, makes another handle on the **same** storage and copies no
-elements; `copy()` is the deep copy. There is no separate view type.
+They are independent of the element type. "tensor<T>" wraps these geometry operations and attaches autograd functionality.
 
-```cpp
-auto a = tensor<double>::randn({3, 4});         // also rand, randint, arange, linspace,
-auto z = tensor<float>::zeros({2, 3});          //   zeros/ones/full/empty/eye, *_like, from_flat
-cognitive::random::seed(42);                    // reproducible random factories
-```
+Include Graph
 
-Every constructor and factory (nested braces, `empty`, `full`, `zeros`, `ones`,
-`*_like`, `eye`, `diag`, `from_flat`, `arange`, `linspace`, `rand`, `randn`, `randint`) has a
-variant taking `autograd::requires_grad` that makes the result a gradient-tracking leaf:
-`tensor<double>::randn({3, 3}, autograd::requires_grad)`. (`tensor<int>` reports the usual
-"only floating point tensors can require gradients" error.)
+Every definition header includes "tensor/declaration.hpp" plus exactly the headers it needs, never "tensor/tensor.hpp".
 
-Any default-constructible element type works; operations exist exactly when the
-type supports them (`properties::can_add<T>` ...), gradients need a type that
-behaves like a real number (`properties::fractional_number<T>`: converts to and
-from `long double`, keeps fractions, `+ - * /`, unary `-`), so a user-defined
-fixed-point type works just like `double`. `tensor<std::string> + tensor<std::string>` works, `*` and
-`matmul` do not compile for it.
+This prevents include cycles and allows individual headers to compile independently.
 
-`eye` takes a diagonal offset and `diag` works both ways (numpy `diag`):
+This is enforced by the CTest test "header_self_contained", which generates a translation unit for every header and verifies that it can be included independently and twice.
 
-```cpp
-auto i = tensor<int>::eye(3, 4, 1);              // ones on the diagonal above the main one
-auto d = tensor<int>::diag({1, 2, 3});           // 3x3 with 1 2 3 on the diagonal
-auto e = tensor<int>::diag({1, 2}, -1);          // 3x3, below the main diagonal
-auto v = tensor<double>::diag(m, 1);             // 2-d input: that diagonal as a vector
-m.diagonal(1).fill(7);                           // diagonal() is a writable view
-```
+For normal usage, include:
 
-### Views (never copy)
+#include <cognitive/cognitive.hpp>
 
-```cpp
-a.view();   a.as_const();
-a.transpose(0, -1);   a.permute({2, 0, 1});
-a.slice(1, 1, 3);                 // strict [1, 3): out of range is an error
-a.slice(1, slice{1, 100, 2});     // numpy rules: clamped, negative from the end
-a.select(0, -1);   a.unsqueeze(0);   a.squeeze();   a.squeeze(1);
-a.expand({4, 3});                 // broadcast_to: stride 0, no memory
-a.reshape({3, -1});   a.flatten();   a.flatten(1, 2);
-```
+Alternatively:
 
-`reshape`/`flatten` return views only. When the strides do not allow it (a
-transpose that cannot be flattened, say) they fail and name the way out:
-`t.copy().reshape(...)`. `slice` steps must be >= 1 (strides are unsigned).
+#include <cognitive/tensor/tensor.hpp>
 
-Indexing is `operator()` (the `[]` operator was removed); indices may be negative:
+Other headers are the internal building blocks of the library.
 
-```cpp
-a(0, -1) = 5;                     // element_ref: takes the lock per access
-double v = a(1, 2);               // value
-auto col = a(slice{}, 1);         // slices keep a dimension, integers drop it
-```
+---
 
-**In-place views.** Every view function has a trailing-underscore form that turns the handle itself into the
-view (`t.transpose_(0, 1)` is `t = t.transpose(0, 1)`): `transpose_ permute_ slice_ select_ unsqueeze_ squeeze_
-expand_ reshape_ flatten_ diagonal_`. No element moves, other handles are unaffected, and if the call fails the
-handle is unchanged.
+The Tensor
 
-**Const views.** A view function called on a `const` tensor returns a *const
-view* (`is_read_only()`): readable, never writable, and it stays const through
-copies and further views.
+A tensor is a handle consisting of:
 
-### Arithmetic
+- Geometry
+- Shared storage
+- Graph node
 
-`+ - * /`, unary `-`, with numpy broadcasting. The right or left operand may be a
-scalar (`a * 2`, `1 - a`, `x / 2.5`): it is converted to the element type, then
-broadcast like a 0-d tensor. In-place forms `+= -= *= /=` take a tensor (broadcast to
-the target, which they may not enlarge) or a scalar and write through every handle on the
-storage; on a tensor that requires grad they log a warning, like `fill`. They use BLAS `axpy` / `scal` or
-oneDNN when the target is one packed run (see Backends).
+Copying a tensor, like creating a view, creates another handle referencing the same storage. No elements are copied.
 
-### Element-wise math
+"copy()" performs a deep copy.
 
-`abs sign square sqrt exp log floor ceil trunc round` (round half to even), `maximum(a, b)` / `minimum(a, b)` (two
-tensors that broadcast, or a tensor and a scalar: `maximum(x, 0.f)` is relu; NaN propagates), and
-`clamp(x, lo, hi)` / `clamp_min` / `clamp_max` (scalar or tensor bounds; `lo > hi` gives `hi`, like `np.clip`).
-They need only what they use: `abs` needs `-x` and `<`, `maximum` / `clamp` only `<` (so `tensor<std::string>`
-works), the rest a fractional number. All are differentiable (gradients of `maximum` split in half on ties;
-`sign`, `floor`, ... have zero gradient) and all take a backend: `abs<backend::onednn>(t)`.
+There is no separate view type.
 
-```cpp
-auto y = x.abs();                 auto y = cognitive::abs(x);
-auto r = cognitive::maximum(x, 0.f);                  // relu
-auto c = x.clamp(-1.f, 1.f);      x.clamp_(-1.f, 1.f);        // in place: trailing underscore
-x.neg_().abs_().sqrt_();          // neg_ abs_ sign_ square_ sqrt_ exp_ log_ floor_ ceil_ trunc_ round_
-                                  // clamp_ clamp_min_ clamp_max_ maximum_ minimum_
-```
+Construction and Factories
 
-The natural logarithm is `x.log()` and the free function `cognitive::ln(x)`: `cognitive::log` is the
-namespace of the report system, so a function cannot have that name.
+auto a = tensor<double>::randn({3, 4});
 
-### Free functions
+auto z = tensor<float>::zeros({2, 3});
 
-Every operation also exists as a free function in `cognitive::`, so `t.max(1)` and `cognitive::max(t, 1)` are
-the same call: `sum mean max min all any dot matmul add subtract multiply divide maximum minimum clamp abs ...`,
-the views (`transpose permute select unsqueeze squeeze expand reshape flatten diagonal`; a view of a non-const
-tensor stays writable), `copy`, `detach`, `eye<T>(n)` and `diag(v, k)`. (`slice` stays a member because
-`cognitive::slice` is the range type.) `max` / `min` are the reductions; use `maximum` / `minimum` for the
-element-wise pair.
+cognitive::random::seed(42);
 
-### Comparisons and boolean logic
+Available factories include:
 
-`== != < > <= >=` are element-wise and give a `tensor<bool>`; the other operand is a
-tensor (broadcast) or a scalar, which is compared as it is (`tensor<int> < 2.5` does not
-truncate 2.5). `!`, `&&`, `||` use the truth value of each element (both sides are always
-evaluated), and `& | ^` keep the element type (`tensor<bool>`, integers). A tensor has no
-`operator bool`, reduce it instead:
+- "empty"
+- "full"
+- "zeros"
+- "ones"
+- "eye"
+- "diag"
+- "from_flat"
+- "arange"
+- "linspace"
+- "rand"
+- "randn"
+- "randint"
+- "*_like"
 
-```cpp
+Every constructor and factory has a variant accepting "autograd::requires_grad", creating a gradient-tracking leaf.
+
+tensor<double> x({3, 3}, autograd::requires_grad);
+
+auto y = tensor<double>::randn(
+    {3, 3},
+    autograd::requires_grad
+);
+
+Integer tensors cannot require gradients and report the corresponding error.
+
+Element Types
+
+Any default-constructible element type can be used.
+
+Operations are available according to the capabilities of the element type through Cognitive's duck-typing concepts.
+
+For example:
+
+- "tensor<std::string> + tensor<std::string>" works.
+- Multiplication and "matmul" are unavailable for "std::string".
+
+Gradient tracking requires an element type behaving like a real number, represented by "properties::fractional_number<T>".
+
+It must support conversion to and from "long double", preserve fractional values, and provide the required arithmetic operations.
+
+A compatible user-defined fixed-point type can therefore work with autograd just like "double".
+
+Eye and Diag
+
+"eye" accepts a diagonal offset, and "diag" supports both directions of NumPy-style diagonal construction and extraction.
+
+auto i = tensor<int>::eye(3, 4, 1);
+
+auto d = tensor<int>::diag({1, 2, 3});
+
+auto e = tensor<int>::diag({1, 2}, -1);
+
+auto v = tensor<double>::diag(m, 1);
+
+m.diagonal(1).fill(7);
+
+Views (Never Copy)
+
+a.view();
+a.as_const();
+
+a.transpose(0, -1);
+a.permute({2, 0, 1});
+
+a.slice(1, 1, 3);
+a.slice(1, slice{1, 100, 2});
+
+a.select(0, -1);
+a.unsqueeze(0);
+a.squeeze();
+a.squeeze(1);
+
+a.expand({4, 3});
+
+a.reshape({3, -1});
+a.flatten();
+a.flatten(1, 2);
+
+Views share the underlying storage.
+
+"slice(dim, start, end)" uses strict "[start, end)" bounds. Out-of-range indices are errors.
+
+The "slice" range overload follows NumPy-style rules: bounds are clamped and negative indices are interpreted from the end.
+
+"expand" uses stride zero and does not allocate new memory.
+
+"reshape" and "flatten" return views only. If the current strides do not permit the requested shape, the operation fails and suggests using a copy first:
+
+t.copy().reshape(...);
+
+Slice steps must be greater than or equal to one.
+
+Indexing
+
+Indexing uses "operator()". The "[]" operator was removed.
+
+Indices may be negative.
+
+a(0, -1) = 5;
+
+double v = a(1, 2);
+
+auto col = a(slice{}, 1);
+
+Integer indices drop dimensions, while slices preserve them.
+
+Element references use storage locking for individual access.
+
+In-Place Views
+
+Every view function has a trailing-underscore form that modifies the tensor handle itself.
+
+t.transpose_(0, 1);
+
+This is equivalent to:
+
+t = t.transpose(0, 1);
+
+Available in-place view operations:
+
+- "transpose_"
+- "permute_"
+- "slice_"
+- "select_"
+- "unsqueeze_"
+- "squeeze_"
+- "expand_"
+- "reshape_"
+- "flatten_"
+- "diagonal_"
+
+No elements are moved, and other handles are unaffected.
+
+If an operation fails, the original handle remains unchanged.
+
+Const Views
+
+A view created from a "const" tensor becomes a const view.
+
+It remains readable but cannot be modified.
+
+Constness is preserved through copies and further view operations.
+
+---
+
+Arithmetic
+
+Cognitive supports:
+
+- "+"
+- "-"
+- "*"
+- "/"
+- Unary "-"
+
+All arithmetic operations support NumPy-style broadcasting.
+
+Scalar operands are supported on either side:
+
+auto a = x * 2;
+auto b = 1 - x;
+auto c = x / 2.5;
+
+Scalars are converted to the tensor element type and treated like zero-dimensional tensors for broadcasting.
+
+In-Place Arithmetic
+
+x += y;
+x -= y;
+x *= y;
+x /= y;
+
+In-place operations accept tensors or scalars.
+
+Tensor operands may broadcast to the target shape, but cannot enlarge the target.
+
+They write through every handle sharing the same storage.
+
+Writing in place to a tensor requiring gradients produces a warning.
+
+In-place operations may use BLAS "axpy" / "scal" or oneDNN when the target is a suitable packed tensor.
+
+---
+
+Element-wise Math
+
+Supported element-wise operations include:
+
+- "abs"
+- "sign"
+- "square"
+- "sqrt"
+- "exp"
+- "log"
+- "floor"
+- "ceil"
+- "trunc"
+- "round"
+- "maximum"
+- "minimum"
+- "clamp"
+- "clamp_min"
+- "clamp_max"
+
+"round" uses round-half-to-even.
+
+"maximum" and "minimum" support two broadcastable tensors or a tensor and a scalar.
+
+auto y = x.abs();
+
+auto r = cognitive::maximum(x, 0.f);
+
+auto c = x.clamp(-1.f, 1.f);
+
+x.clamp_(-1.f, 1.f);
+
+x.neg_().abs_().sqrt_();
+
+"maximum(x, 0.f)" can be used as a ReLU-style operation.
+
+NaN values propagate through maximum and minimum.
+
+"clamp" supports scalar or tensor bounds. If "lo > hi", the result is "hi", following NumPy clipping behavior.
+
+All operations are differentiable, with the following gradient behavior:
+
+- "maximum" splits gradients evenly on ties.
+- "sign", "floor", "ceil", "trunc", and similar operations have zero gradients.
+
+Operations only require the capabilities they use.
+
+For example:
+
+- "abs" requires negation and comparison.
+- "maximum" and "clamp" only require comparison.
+- Other mathematical operations require fractional-number capabilities.
+
+All supported operations accept backend selection.
+
+auto y = cognitive::abs<backend::onednn>(x);
+
+Power is available as a tensor or a number exponent, and with a backend:
+
+x.pow(e);
+x.pow(2.0);
+cognitive::pow(2.0, x);
+cognitive::pow<backend::eigen>(x, e);
+x.pow_(e);
+x.pow_(2.0);
+
+Gradients follow PyTorch: "e * x^(e-1)" for the base, "x^e * ln(x)" for the exponent, each summed back to its operand's shape. It needs a fractional element type.
+
+Trigonometric, hyperbolic and related functions are available as free functions, members and in place:
+
+cognitive::sin(x);
+x.sin();
+x.sin_();
+cognitive::sin<backend::eigen>(x);
+
+The set is "sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh", plus "cbrt", "rsqrt" ("1 / sqrt(x)"), "reciprocal", "sigmoid", "log2", "log10" and "exp2". Angles are radians; out-of-domain inputs give NaN like "<cmath>". All have gradients.
+
+Index and norm reductions work over everything or along a dimension, as free functions and members:
+
+x.argmax();
+x.argmin(1, true);
+x.norm(2.0);
+x.norm(1.0, 0);
+x.length();
+a.distance(b);
+cognitive::norm(x, inf, 1);
+
+"argmax" and "argmin" return an int64 tensor (flattened row-major index without a dimension; the first of equal elements wins; no gradient). "norm(p)" is the p-norm: 2 Euclidean, 1 sum of absolute values, plus or minus infinity the largest or smallest absolute value, 0 the number of nonzeros, otherwise "(sum |x|^p)^(1/p)". "length" is "norm(2)" and "distance(b, p)" is "norm(a - b, p)". Gradients follow PyTorch (0 where the norm is 0, ties split evenly for the infinity norms). These reductions have no in-place form because the shape or type changes.
+
+Linear Algebra
+
+"solve", "inv", "det" and the reduced "svd" work on the last two dimensions; leading dimensions are a batch:
+
+auto x = cognitive::solve(a, b);
+auto inverse = a.inv();
+auto d = a.det();
+auto [u, s, vh] = cognitive::svd(a);
+
+"a.solve(b)" is "x" with "a x = b" ("b" is "n x k", or a vector for a 2-d "a"). "svd" is the reduced decomposition: "u" is "m x k", "s" has "k" values in descending order, "vh" is "k x n" with "k = min(m, n)", and "a = u * diag(s) * vh". The signs of singular vectors are not unique and differ between backends. "solve", "inv" and "det" have gradients (the backward pass of "det" needs an invertible matrix); "svd" has none. A singular matrix is an error for "solve" and "inv", and "det" of it is 0.
+
+Backends for linear algebra:
+
+- "backend::native": LU with partial pivoting and a Jacobi SVD, any fractional element type, always available.
+- "backend::lapack": "getrf", "getrs" and "gesdd" ("float", "double"). Needs "-DCOGNITIVE_USE_LAPACK=ON"; the Fortran symbols are declared by the library, so no LAPACKE is needed. Define "COGNITIVE_LAPACK_INT" if the library uses a different integer width than "int".
+- "backend::eigen": "PartialPivLU" and "BDCSVD" ("float", "double").
+- "backend::automatic": LAPACK, then Eigen, for matrices of at least "backend::linalg_min_elements" entries and while "enable_lapack" and "enable_eigen" are on; otherwise native.
+- "backend::blas" and "backend::onednn" report an error: neither library has linear algebra routines.
+
+An explicit backend is strict, like everywhere else: "cognitive::solve<backend::lapack>(a, b)" reports an error if LAPACK is not compiled in or the element type is not "float" or "double". "backend::lapack" is rejected by every other operation.
+
+The natural logarithm is available as:
+
+x.log();
+cognitive::ln(x);
+
+"cognitive::log" is reserved for the reporting namespace.
+
+---
+
+Free Functions
+
+Every operation is also available as a free function in the "cognitive::" namespace.
+
+For example:
+
+auto a = t.max(1);
+auto b = cognitive::max(t, 1);
+
+Both perform the same operation.
+
+Available free functions include:
+
+- "sum", "mean", "max", "min"
+- "all", "any"
+- "dot", "matmul"
+- "add", "subtract", "multiply", "divide"
+- "maximum", "minimum", "clamp"
+- "abs", and other mathematical operations
+- "transpose", "permute", "select"
+- "unsqueeze", "squeeze", "expand"
+- "reshape", "flatten", "diagonal"
+- "copy", "detach"
+- "eye<T>(n)", "diag(v, k)"
+
+The "slice" range remains a separate type because "cognitive::slice" is used to describe slice ranges.
+
+"max" and "min" are reduction operations. Use "maximum" and "minimum" for element-wise pair operations.
+
+---
+
+Comparisons and Boolean Logic
+
+Comparisons are element-wise and return "tensor<bool>".
+
+Supported operators:
+
+- "=="
+- "!="
+- "<"
+- ">"
+- "<="
+- ">="
+
+Operands can be tensors or scalars.
+
+Scalar comparison preserves the scalar's value and does not truncate it to the tensor element type.
+
+For example, "tensor<int> < 2.5" compares against "2.5", not "2".
+
+Logical Operations
+
+Supported logical operators:
+
+- "!"
+- "&&"
+- "||"
+- "&"
+- "|"
+- "^"
+
+"!", "&&", and "||" operate on the truth value of each element. Both sides of logical binary operations are always evaluated.
+
+Bitwise operators preserve the element type.
+
+A tensor does not provide "operator bool". Use reductions instead:
+
 auto mask = (x > 0) && (x < 10);
-if ((x == y).all()) { ... }          // bool; empty tensor: true
-bool any_big = (x > 100).any();      // bool; empty tensor: false
-auto per_row = (x > 0).all(1);       // tensor<bool>, also all(dim, keepdim) / any(dim, keepdim)
-```
 
-### Reductions
+if ((x == y).all()) {
+    // ...
+}
 
-`sum()`, `mean()`, `max()`, `min()` (0-d result) and the `dim` forms `sum(dim, keepdim)`,
-`mean(dim, keepdim)`, `max(dim, keepdim)`, `min(dim, keepdim)`; `max`/`min` only need
-`T < T` and report an empty input as an error; `mean` of an integer tensor divides as
-integers do. `a.dot(b)` / `cognitive::dot(a, b)` is numpy `dot` up to 2 dimensions (1-d . 1-d
-is the inner product, a 0-d tensor); `a.matmul(b)` / `cognitive::matmul(a, b)` follows the
-numpy `@` rules (vectors, batches that broadcast).
+bool any_big = (x > 100).any();
 
-## Autograd
+auto per_row = (x > 0).all(1);
 
-```cpp
-tensor<float> w({1.f, 2.f}, autograd::requires_grad);   // a leaf
+"all()" returns "true" for an empty tensor, while "any()" returns "false".
+
+Dimension-based reductions also support "keepdim".
+
+---
+
+Reductions
+
+Supported reductions:
+
+- "sum"
+- "mean"
+- "max"
+- "min"
+
+Without a dimension argument, reductions return a zero-dimensional tensor.
+
+Dimension-based forms:
+
+a.sum(dim, keepdim);
+a.mean(dim, keepdim);
+a.max(dim, keepdim);
+a.min(dim, keepdim);
+
+"max" and "min" require only the comparison capability "T < T".
+
+An empty input to "max" or "min" produces an error.
+
+For integer tensors, "mean" follows integer division semantics.
+
+Dot and Matmul
+
+"dot" follows NumPy-style dot behavior up to two dimensions.
+
+A one-dimensional dot product returns a zero-dimensional tensor.
+
+"matmul" follows NumPy "@" rules, supporting vectors and broadcastable batches.
+
+auto result = a.dot(b);
+
+auto product = a.matmul(b);
+
+---
+
+Autograd
+
+Cognitive provides reverse-mode automatic differentiation.
+
+A tensor can be marked for gradient tracking using "autograd::requires_grad".
+
+tensor<float> w(
+    {1.f, 2.f},
+    autograd::requires_grad
+);
+
 auto loss = (w * w).sum();
-loss.backward();                    // or backward(grad_tensor), backward(retain_graph=true)
-w.grad();                           // optional<tensor>, a const view of the accumulated gradient
-w.zero_grad();   w.detach();   w.is_leaf();   w.grad_fn_name();
-```
 
-- Recorded: `+ - * /` (also with scalars), negation, `matmul`, `dot`, `sum`, `mean`, `max`, `min`, `abs`, `square`, `sqrt`, `exp`, `log`, `maximum`, `minimum`, `clamp`, `diag`, `copy`, and **every view**
-  (transpose, permute, slice, select, reshape, expand, ...). The backward of a
-  view applies the same view to a zero tensor and adds the gradient into it, so
-  slices scatter, broadcasts sum, and overlapping views accumulate correctly.
-- Gradients of broadcast operands are summed back to the operand's shape.
-- `max()` / `min()` split the gradient evenly between tied elements; `max(dim)` /
-  `min(dim)` give it to the first of them. Comparisons and logic produce `tensor<bool>`,
-  which is never differentiable.
-- A value used several times receives the sum of its gradients.
-- Backward frees the graph; pass `retain_graph=true` to run it again.
-- **No-grad guard** (per thread): `autograd::no_grad_guard`, `enable_grad_guard`,
-  `autograd::no_grad(fn)`, `set_grad_enabled(bool)`.
-- Writing in place to a tensor that requires grad (`fill`) is reported as a warning.
+loss.backward();
 
-## Errors, warnings, info: the log archive
+w.grad();
 
-Every report is an entry of a catalog (`log/codes.hpp`): a stable code, a
-severity, the exception type and the message text.
+w.zero_grad();
+w.detach();
 
-| Severity | Meaning | Effect |
-| --- | --- | --- |
-| `info` | worth knowing | logged (off by default) |
-| `warning` | risky, goes ahead | logged |
-| `error` | the call is wrong | logged, throws `std::invalid_argument` / `out_of_range` / `length_error` / `logic_error` / `runtime_error` as the entry says |
-| `critical` | a library invariant is broken | logged, throws `cognitive::critical_error` (or aborts: `log::set_abort_on_critical(true)`) |
+w.is_leaf();
+w.grad_fn_name();
 
-```
-Cognitive Error in expand() due to shape mismatch: cannot broadcast (3,) to (4,) (size 3 vs 4 at dimension -1) [E0103]
-Cognitive Warning in fill() due to writing in place to a tensor that requires grad can make its gradients wrong [W0309]
-```
+"grad()" returns an optional tensor representing the accumulated gradient. It is exposed as a const view.
 
-The format is `[Library] [Level] in [Place] due to [Reason] [code]`. Code blocks:
-1xx shape/views, 2xx indexing, 3xx tensor state, 4xx operations, 5xx autograd,
-6xx factories, 7xx backends, 8xx memory. Internally a report is
-`log::raise<log::code::dim_out_of_range>("transpose()", dim, ndim, lo, hi)`:
-the argument count and types are checked against the catalog text at compile
-time, and the code decides the severity.
+Recorded Operations
 
-```cpp
-cognitive::log::set_level(spdlog::level::off);       // silence
-cognitive::log::set_level(spdlog::level::info);      // also info reports
-cognitive::log::set_logger(my_spdlog_logger);        // redirect
-```
+The following operations are currently recorded:
 
-## Thread-safety
+- Arithmetic: "+", "-", "*", "/"
+- Scalar arithmetic
+- Negation
+- "matmul"
+- "dot"
+- "sum"
+- "mean"
+- "max"
+- "min"
+- "abs"
+- "square"
+- "sqrt"
+- "exp"
+- "log"
+- "maximum"
+- "minimum"
+- "clamp"
+- "diag"
+- "copy"
+- Every supported view operation
 
-- Elements live in a storage guarded by a reader/writer lock; reading/writing
-  through any tensor or view is thread-safe.
-- The tensor *handle* behaves like `std::vector`: concurrent `const` use is
-  fine, mutating it needs external synchronisation. Simplest: one view per thread.
-- The lock is not recursive: never hold a `read_access` and ask for a write (or
-  a second read) on the same storage. Binary operations and `matmul` lock both
-  operands in address order and lock a shared storage once.
-- Grad mode is per thread.
+View Gradients
 
-## Printing
+Views participate in autograd.
 
-```cpp
-cognitive::print_option po(3);          // or {.precision = 3, .show_shape = true}
-std::cout << po << t;                   // stored in the stream, nothing global
-```
+The backward implementation applies the corresponding view operation to a zero tensor and accumulates the gradient into it.
 
-For tensors the `print_option` always wins over `std::setprecision`, which
-keeps working for every other value on the stream.
+This means:
 
-## Known limitations
-
-- No `create_graph` (higher-order gradients), no reversed slices, no argmax/argmin.
-- `dot` stops at 2 dimensions (use `matmul` for batches).
-- Gradients are computed for floating point types only.
-- LAPACK / Eigen are configured but no operation uses them yet.
-- oneDNN handles `float` only, and BLAS `float` / `double`; every other type runs on the native kernels.
-- In-place math (`abs_`, `clamp_`, ...) is not recorded for autograd (a warning is logged for a tensor that requires grad).
-- `tensor<T>({{x}})` (one element in two braces) is ambiguous: use `tensor<T>({x})` or `from_flat`.
-- In-place edits of a tensor saved for backward are not detected (no version counter).
-
-## Changelog
-
-**0.5.0**
-- `eye(n, m, k)` with a diagonal offset, `diag(values / tensor, k)`, `diagonal(k)` view.
-- BLAS used per shape: `dot`, `gemv`, `gemm` (batch x shared matrix merged into one `gemm`), `axpy`, `scal`.
-- oneDNN backend: `matmul`, binary (`add sub mul div max min`) and eltwise (`abs square sqrt exp log clip`).
-- Backend selection per call (`matmul<backend::blas>(a, b)`), `backend::automatic` as the default, `backend::last_used()`.
-- Removed `COGNITIVE_MAX_THREADS` and `config::max_threads()`.
-- Free functions for the operations (`cognitive::min(t)`, ...); `maximum`, `minimum`, `clamp`, `abs`, `sign`, `square`,
-  `sqrt`, `exp`, `log` / `ln`, `floor`, `ceil`, `trunc`, `round`; in-place versions of the math functions.
-- In-place view operations (`transpose_`, `reshape_`, ...).
-- `is_can_arithmetic.hpp` split into `is_can_binary`, `is_can_unary`, `is_can_cast`, `is_number_like`, `is_can_math`.
+- Slices scatter gradients back to their original positions.
+- Broadcasted dimensions sum gradients back to the original

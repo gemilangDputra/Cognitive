@@ -4,12 +4,16 @@
 
 #include <cognitive/autograd/mode.hpp>
 #include <cognitive/backend/blas.hpp>
+#include <cognitive/backend/eigen.hpp>
 #include <cognitive/backend/onednn.hpp>
 #include <cognitive/backend/selection.hpp>
 #include <cognitive/detail/iterate.hpp>
 #include <cognitive/log/report.hpp>
 #include <cognitive/ops/functors.hpp>
 #include <cognitive/ops/inplace.hpp>
+#include <cognitive/ops/power.hpp>
+#include <cognitive/ops/trig.hpp>
+#include <cognitive/ops/unary_extra.hpp>
 #include <cognitive/ops/unary_math.hpp>
 #include <cognitive/properties/is_contiguous.hpp>
 #include <cognitive/tensor/declaration.hpp>
@@ -17,7 +21,7 @@
 /**
  * @file inplace_math.hpp
  * @brief `neg_ abs_ sign_ square_ sqrt_ exp_ log_ floor_ ceil_ trunc_ round_ clamp_ clamp_min_ clamp_max_
- *        maximum_ minimum_`: the element-wise math functions writing into the tensor itself.
+ *        maximum_ minimum_ pow_`: the element-wise math functions writing into the tensor itself.
  *
  * Same contract as `+=`: the result is written through every handle on the storage,
  * nothing is recorded for autograd (a tensor that requires grad is reported as a
@@ -25,7 +29,9 @@
  *
  * Backends, when the target is one packed row-major run: BLAS `scal` for `neg_`
  * (float, double); oneDNN eltwise for abs / square / sqrt / exp / log / clamp on large
- * `float` tensors (source and destination may be the same memory).
+ * `float` tensors (source and destination may be the same memory); Eigen for abs / sign /
+ * square / sqrt / exp / log / floor / ceil / round / the clamps on large `float` / `double`
+ * tensors (not `trunc`, not `neg_`).
  */
 
 namespace cognitive {
@@ -54,8 +60,22 @@ namespace cognitive {
             }
         }
 #else
-        (void)alpha; (void)beta; (void)alg; (void)packed;
+        (void)alpha; (void)beta; (void)alg;
 #endif
+#if COGNITIVE_HAS_EIGEN
+        if constexpr (backend::eigen_scalar<T>) {
+            constexpr backend::eigen_unary kind = functor::eigen_unary_of<Op>();
+            if constexpr (backend::eigen_supported(kind)) {
+                if (packed && backend::eigen_enabled() && size_ >= backend::eigen_min_elements) {
+                    T* p = po + geo_.offset;
+                    backend::unary<kind>(p, p, size_, op);
+                    backend::note(backend::kind::eigen);
+                    return;
+                }
+            }
+        }
+#endif
+        (void)packed;
         backend::note(backend::kind::native);
         detail::for_each_offset(geo_.shape, [&](std::size_t i) { po[i] = static_cast<T>(op(po[i])); },
                                 detail::operand{&geo_.stride, geo_.offset});
@@ -97,6 +117,25 @@ namespace cognitive {
     COGNITIVE_INPLACE_UNARY(ceil,   can_float_math, ceil)
     COGNITIVE_INPLACE_UNARY(trunc,  can_float_math, trunc)
     COGNITIVE_INPLACE_UNARY(round,  can_float_math, round)
+    COGNITIVE_INPLACE_UNARY(sin, can_float_math, sin)
+    COGNITIVE_INPLACE_UNARY(cos, can_float_math, cos)
+    COGNITIVE_INPLACE_UNARY(tan, can_float_math, tan)
+    COGNITIVE_INPLACE_UNARY(asin, can_float_math, asin)
+    COGNITIVE_INPLACE_UNARY(acos, can_float_math, acos)
+    COGNITIVE_INPLACE_UNARY(atan, can_float_math, atan)
+    COGNITIVE_INPLACE_UNARY(sinh, can_float_math, sinh)
+    COGNITIVE_INPLACE_UNARY(cosh, can_float_math, cosh)
+    COGNITIVE_INPLACE_UNARY(tanh, can_float_math, tanh)
+    COGNITIVE_INPLACE_UNARY(asinh, can_float_math, asinh)
+    COGNITIVE_INPLACE_UNARY(acosh, can_float_math, acosh)
+    COGNITIVE_INPLACE_UNARY(atanh, can_float_math, atanh)
+    COGNITIVE_INPLACE_UNARY(cbrt, can_float_math, cbrt)
+    COGNITIVE_INPLACE_UNARY(rsqrt, can_float_math, rsqrt)
+    COGNITIVE_INPLACE_UNARY(reciprocal, can_float_math, reciprocal)
+    COGNITIVE_INPLACE_UNARY(sigmoid, can_float_math, sigmoid)
+    COGNITIVE_INPLACE_UNARY(log2, can_float_math, log2)
+    COGNITIVE_INPLACE_UNARY(log10, can_float_math, log10)
+    COGNITIVE_INPLACE_UNARY(exp2, can_float_math, exp2)
 #undef COGNITIVE_INPLACE_UNARY
 
     template<typename T>
@@ -104,18 +143,17 @@ namespace cognitive {
         float alpha = 0, beta = 0;
         if constexpr (properties::can_cast<T, float>) { alpha = static_cast<float>(lo); beta = static_cast<float>(hi); }
         const auto alg = hi < lo ? backend::unary_alg::none : backend::unary_alg::clip;
-        apply_unary_inplace([&](const T& x) { T m = x; if (m < lo) m = lo; if (hi < m) m = hi; return m; },
-                            alg, "clamp_()", alpha, beta);
+        apply_unary_inplace(functor::clamp_to<T, true, true>{lo, hi}, alg, "clamp_()", alpha, beta);
         return *this;
     }
     template<typename T>
     tensor<T>& tensor<T>::clamp_min_(const T& lo) requires properties::can_order<T> {
-        apply_unary_inplace([&](const T& x) { return x < lo ? lo : x; }, backend::unary_alg::none, "clamp_min_()");
+        apply_unary_inplace(functor::clamp_to<T, true, false>{lo, lo}, backend::unary_alg::none, "clamp_min_()");
         return *this;
     }
     template<typename T>
     tensor<T>& tensor<T>::clamp_max_(const T& hi) requires properties::can_order<T> {
-        apply_unary_inplace([&](const T& x) { return hi < x ? hi : x; }, backend::unary_alg::none, "clamp_max_()");
+        apply_unary_inplace(functor::clamp_to<T, false, true>{hi, hi}, backend::unary_alg::none, "clamp_max_()");
         return *this;
     }
 
@@ -127,6 +165,12 @@ namespace cognitive {
     template<typename T>
     tensor<T>& tensor<T>::minimum_(const tensor& other) requires properties::can_order<T> {
         apply_inplace(other, functor::minimum{}, "minimum_()");
+        return *this;
+    }
+
+    template<typename T>
+    tensor<T>& tensor<T>::pow_(const tensor& exponent) requires properties::can_float_math<T> {
+        apply_inplace(exponent, functor::power{}, "pow_()");
         return *this;
     }
 }

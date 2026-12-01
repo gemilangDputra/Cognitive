@@ -30,10 +30,16 @@
 #include <cognitive/ops/logical.hpp>
 #include <cognitive/ops/reduce.hpp>
 #include <cognitive/ops/extrema.hpp>
+#include <cognitive/ops/arg_extrema.hpp>
+#include <cognitive/ops/linalg.hpp>
+#include <cognitive/ops/norm.hpp>
 #include <cognitive/ops/matmul.hpp>
 #include <cognitive/ops/dot.hpp>
 #include <cognitive/ops/unary_math.hpp>
 #include <cognitive/ops/pairwise.hpp>
+#include <cognitive/ops/power.hpp>
+#include <cognitive/ops/trig.hpp>
+#include <cognitive/ops/unary_extra.hpp>
 #include <cognitive/ops/clamp.hpp>
 #include <cognitive/ops/inplace_math.hpp>
 #include <cognitive/ops/functional.hpp>
