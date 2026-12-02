@@ -1,4 +1,5 @@
 #include <iostream>
+#include <stdexcept>
 #include <cognitive/cognitive.hpp>
 
 int main() {
@@ -14,11 +15,18 @@ int main() {
         {5,5}, cognitive::autograd::requires_grad
     );
 
-    auto z = x.matmul<cognitive::backend::onednn>(w) + b;
-    auto loss = cognitive::mean((z-y)*(z-y));
+    auto z = x.matmul(w) + b;
+    auto loss = cognitive::mean((z-y).pow(2));
 
     loss.backward();
 
     std::cout << *w.grad() << "\n";
     std::cout << *b.grad() << "\n";
+
+    try {
+        std::cout << *x.grad() << "\n";
+    }
+    catch (const std::exception& e) {
+        std::cerr << "Error: " << e.what() << '\n';
+    }
 }

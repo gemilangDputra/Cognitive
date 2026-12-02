@@ -1,12 +1,14 @@
 #pragma once
 
 #include <algorithm>
+#include <concepts>
 #include <cstddef>
 #include <limits>
 #include <numeric>
 #include <utility>
 #include <vector>
 
+#include <cognitive/backend/det_product.hpp>
 #include <cognitive/ops/functors.hpp>
 #include <cognitive/ops/unary_math.hpp>
 
@@ -18,7 +20,8 @@
  *
  *   solve(n, nrhs, a, b, x)     X = A^-1 B for an n x n matrix A and n x nrhs B; returns 0, or the 1-based row
  *                               of the first exactly-zero pivot (the matrix is singular)
- *   det(n, a)                   the determinant of an n x n matrix (0 for a singular one)
+ *   det(n, a, out)              the determinant of an n x n matrix into `out` (0 for a singular one); returns 0,
+ *                               or a `det_status` (overflow / underflow) when the value cannot be represented
  *   svd(m, n, a, u, s, vh)      reduced SVD of an m x n matrix: u is m x k, s has k values (descending),
  *                               vh is k x n, k = min(m, n); returns 0, or 1 if it did not converge
  *
@@ -78,14 +81,22 @@ namespace cognitive::backend {
         }
 
         template<class T>
-        static T det(std::size_t n, const T* a) {
+        static int det(std::size_t n, const T* a, T& out) {
             std::vector<T> lu(a, a + n * n);
             std::vector<std::size_t> pivot(n);
             int sign = 1;
-            if (lu_factor(n, lu.data(), pivot.data(), &sign)) return T{};
-            T d = sign > 0 ? T{1} : static_cast<T>(-T{1});
-            for (std::size_t i = 0; i < n; ++i) d = static_cast<T>(d * lu[i * n + i]);
-            return d;
+            if (lu_factor(n, lu.data(), pivot.data(), &sign)) { out = T{}; return 0; }
+            if constexpr (std::floating_point<T>) {
+                scaled_product<T> product;                                 // over- and underflow are reported
+                product.multiply(sign > 0 ? T{1} : static_cast<T>(-T{1}));
+                for (std::size_t i = 0; i < n; ++i) product.multiply(lu[i * n + i]);
+                return static_cast<int>(product.finish(out));
+            } else {                                                       // other fractional types: plain product
+                T d = sign > 0 ? T{1} : static_cast<T>(-T{1});
+                for (std::size_t i = 0; i < n; ++i) d = static_cast<T>(d * lu[i * n + i]);
+                out = d;
+                return 0;
+            }
         }
 
         /// Jacobi SVD of a tall matrix (m >= n): w (m x n) becomes U * diag(s), v (n x n) is accumulated.

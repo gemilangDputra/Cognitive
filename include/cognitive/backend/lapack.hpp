@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <vector>
 
+#include <cognitive/backend/det_product.hpp>
 #include <cognitive/backend/selection.hpp>
 
 /**
@@ -95,19 +96,19 @@ namespace cognitive::backend {
         }
 
         template<lapack_scalar T>
-        static T det(std::size_t n, const T* a) {
+        static int det(std::size_t n, const T* a, T& out) {
             using detail_lapack::integer;
             std::vector<T> lu(a, a + n * n);                       // det(A^T) = det(A)
             std::vector<integer> pivot(n);
             integer info = 0;
             detail_lapack::getrf(static_cast<integer>(n), lu.data(), pivot.data(), &info);
-            if (info > 0) return T{};
-            T d{1};
+            if (info > 0) { out = T{}; return 0; }                 // an exactly zero pivot: singular
+            scaled_product<T> product;                             // over- and underflow are reported
             for (std::size_t i = 0; i < n; ++i) {
-                d *= lu[i * n + i];
-                if (pivot[i] != static_cast<integer>(i) + 1) d = -d;
+                product.multiply(lu[i * n + i]);
+                if (pivot[i] != static_cast<integer>(i) + 1) product.multiply(T{-1});
             }
-            return d;
+            return static_cast<int>(product.finish(out));
         }
 
         template<lapack_scalar T>

@@ -4,6 +4,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <initializer_list>
+#include <limits>
+#include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -46,6 +50,23 @@ namespace {
     }
 
     bool near(const tensor<double>& a, const tensor<double>& b, double tol) { return test::same_values(a, b, tol); }
+
+    /// An n x n matrix with `values` on the diagonal and zeros elsewhere.
+    template<class T>
+    tensor<T> diagonal_matrix(std::initializer_list<double> values) {
+        const std::vector<double> d(values);
+        const std::size_t n = d.size();
+        return build<T>({n, n}, [&](std::size_t i) { return i / n == i % n ? d[i % n] : 0.0; });
+    }
+
+    /// True when `f` throws an `Ex` whose message contains `text`.
+    template<class Ex, class F>
+    bool throws_with(F&& f, const char* text) {
+        try { (void)f(); }
+        catch (const Ex& e) { return std::string(e.what()).find(text) != std::string::npos; }
+        catch (...) { return false; }
+        return false;
+    }
 }
 
 template<be::selector B>
@@ -249,12 +270,61 @@ static void gradients() {
     }
 }
 
+// Value safety: a number that looks valid but is not must never come out. The same rules for every backend.
+template<be::selector B>
+static void value_safety() {
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double inf = std::numeric_limits<double>::infinity();
+
+    // NaN / Inf in an input: an error that names the matrix of the batch holding it
+    for (const double bad : {nan, inf, -inf}) {
+        auto A = matrices<double>(4, 5, 5, 0.2).copy();
+        A(2, 1, 2) = bad;
+        const auto R = build<double>({4, 5, 2}, [](std::size_t i) { return std::cos(0.3 * static_cast<double>(i)); });
+        auto Rbad = R.copy();
+        Rbad(3, 0, 1) = bad;
+        const auto good = matrices<double>(4, 5, 5, 0.2);
+        CHECK_THROWS(c::solve<B>(A, R), std::invalid_argument);
+        CHECK(throws_with<std::invalid_argument>([&] { return c::solve<B>(A, R); }, "matrix 2"));
+        CHECK(throws_with<std::invalid_argument>([&] { return c::solve<B>(good, Rbad); }, "matrix 3"));
+        CHECK(throws_with<std::invalid_argument>([&] { return c::inv<B>(A); }, "matrix 2"));
+        CHECK(throws_with<std::invalid_argument>([&] { return c::det<B>(A); }, "matrix 2"));
+        CHECK(throws_with<std::invalid_argument>([&] { return c::svd<B>(A).s; }, "matrix 2"));
+    }
+
+    // a finite input whose answer does not fit: x = 1e300 / 1e-300
+    const auto tiny = build<double>({1, 1}, [](std::size_t) { return 1e-300; });
+    const auto huge = build<double>({1, 1}, [](std::size_t) { return 1e300; });
+    CHECK(throws_with<std::runtime_error>([&] { return c::solve<B>(tiny, huge); }, "not finite"));
+
+    // det: out of range is an error, a product that only passes through an out-of-range value is not
+    CHECK(throws_with<std::runtime_error>([&] { return c::det<B>(diagonal_matrix<double>({1e200, 1e200})); }, "overflows"));
+    CHECK(throws_with<std::runtime_error>([&] { return c::det<B>(diagonal_matrix<double>({1e-200, 1e-200})); }, "underflows"));
+    CHECK(throws_with<std::runtime_error>([&] { return c::det<B>(diagonal_matrix<float>({1e30, 1e30})); }, "overflows"));
+    CHECK(throws_with<std::runtime_error>([&] { return c::det<B>(diagonal_matrix<float>({1e-30, 1e-30})); }, "underflows"));
+    CHECK(test::same_values(c::det<B>(diagonal_matrix<double>({1e200, 1e200, 1e-200})) / 1e200, {1.0}, 1e-12));
+    CHECK(test::same_values(c::det<B>(diagonal_matrix<double>({-1e-100, 1e-100, 1e100, 1e100})), {-1.0}, 1e-12));
+    // an exactly zero pivot is a valid 0, not an underflow
+    CHECK(test::same_values(c::det<B>(tensor<double>::zeros({3, 3})), {0.0}, 0.0));
+    CHECK(test::same_values(c::det<B>(diagonal_matrix<double>({1e200, 0.0, 1e200})), {0.0}, 0.0));
+    // the matrix of the batch that is out of range is named
+    const auto batch = build<double>({3, 2, 2}, [](std::size_t i) {
+        const std::size_t b = i / 4, r = (i % 4) / 2, col = i % 2;
+        return r == col ? (b == 1 ? 1e200 : 1.0) : 0.0;
+    });
+    CHECK(throws_with<std::runtime_error>([&] { return c::det<B>(batch); }, "matrix 1"));
+}
+
 int main() {
     check_backend<be::native>(be::kind::native, 1e-9);
     if constexpr (cfg::has_eigen) check_backend<be::eigen>(be::kind::eigen, 1e-9);
     if constexpr (cfg::has_lapack) check_backend<be::lapack>(be::kind::lapack, 1e-9);
     // `automatic` on small matrices (big ones are in dispatch_rules)
     check_backend<be::automatic>(be::kind::native, 1e-9);            // these matrices are below the threshold
+    value_safety<be::native>();
+    if constexpr (cfg::has_eigen) value_safety<be::eigen>();
+    if constexpr (cfg::has_lapack) value_safety<be::lapack>();
+    value_safety<be::automatic>();
     errors();
     dispatch_rules();
     gradients();

@@ -2,12 +2,14 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <concepts>
 #include <cstddef>
 #include <string_view>
 #include <vector>
 
 #include <cognitive/autograd/record.hpp>
+#include <cognitive/backend/det_product.hpp>
 #include <cognitive/backend/dispatch.hpp>
 #include <cognitive/backend/eigen_linalg.hpp>
 #include <cognitive/backend/lapack.hpp>
@@ -50,6 +52,11 @@
  * zero pivot) in `solve` / `inv`; `det` of a singular matrix is 0. Gradients: `solve` (to both operands),
  * `inv` and `det`; `svd` returns tensors without a graph. The backward pass of `det` needs `a` to be
  * invertible.
+ *
+ * Value safety, the same for every backend: NaN or Inf in an input is an error (`linalg_non_finite`); a finite
+ * input that gives a NaN or Inf result is an error (`linalg_result_not_finite`); a determinant that overflows
+ * the element type, or that underflows to zero or a subnormal while no pivot is zero, is an error
+ * (`det_out_of_range`). A determinant that is exactly 0 because a pivot is exactly 0 is a valid answer.
  */
 
 namespace cognitive {
@@ -119,6 +126,36 @@ namespace cognitive::detail {
         return m;
     }
 
+    /// The index of the first of `count` matrices (`per` entries each) that holds NaN or Inf, or `count` if none does.
+    /// An element type that cannot hold them (a fixed-point type, say) always passes.
+    template<typename T>
+    std::size_t first_non_finite(const T* data, std::size_t per, std::size_t count) {
+        if constexpr (std::floating_point<T>) {
+            for (std::size_t k = 0; k < count; ++k) {
+                for (std::size_t i = 0; i < per; ++i) {
+                    if (!std::isfinite(data[k * per + i])) return k;
+                }
+            }
+        }
+        return count;
+    }
+
+    /// Every backend gets the same rule: NaN or Inf in an input is an error, never a number that looks valid.
+    template<typename T>
+    void require_finite_input(std::string_view where, const T* data, std::size_t per, std::size_t count) {
+        if (const std::size_t k = first_non_finite(data, per, count); k != count) {
+            log::raise<log::code::linalg_non_finite>(where, k);
+        }
+    }
+
+    /// A finite input must not give a NaN or Inf result (overflow, or a problem too badly conditioned).
+    template<typename T>
+    void require_finite_result(std::string_view where, const T* data, std::size_t per, std::size_t count) {
+        if (const std::size_t k = first_non_finite(data, per, count); k != count) {
+            log::raise<log::code::linalg_result_not_finite>(where, k);
+        }
+    }
+
     template<typename T>
     tensor<T> transpose_last(const tensor<T>& t) {
         const auto nd = static_cast<std::ptrdiff_t>(t.ndim());
@@ -154,6 +191,8 @@ namespace cognitive::detail {
             const T* A = in.a() + pa.offset();
             const T* R = in.b() + pb.offset();
             T* X = write.data();
+            require_finite_input(where, A, n * n, am.count);
+            require_finite_input(where, R, n * nrhs, am.count);
             info = with_linalg<B, T>(where, n * n, [&](auto kernels) {
                 for (std::size_t k = 0; k < am.count; ++k) {
                     if (const int code = kernels.solve(n, nrhs, A + k * n * n, R + k * n * nrhs, X + k * n * nrhs)) {
@@ -163,6 +202,7 @@ namespace cognitive::detail {
                 }
                 return 0;
             });
+            if (info == 0) require_finite_result(where, X, n * nrhs, am.count);
         }
         if (info != 0) log::raise<log::code::linalg_singular>(where, info, failed);
         return out;
@@ -228,16 +268,28 @@ namespace cognitive::detail {
         if (am.rows != am.cols) log::raise<log::code::linalg_not_square>(where, shape_text(a.shape()));
         const std::size_t n = am.rows;
         tensor<T> out = tensor<T>::full(am.batch, T{1});
+        std::size_t failed = 0;
+        int status = 0;
         if (n > 0 && am.count > 0) {
             const tensor<T> pa = packed(a);
             const auto in = pa.request_read();
             auto write = out.request_write();
             const T* A = in.data() + pa.offset();
             T* D = write.data();
-            with_linalg<B, T>(where, n * n, [&](auto kernels) {
-                for (std::size_t k = 0; k < am.count; ++k) D[k] = kernels.det(n, A + k * n * n);
+            require_finite_input(where, A, n * n, am.count);
+            status = with_linalg<B, T>(where, n * n, [&](auto kernels) {
+                for (std::size_t k = 0; k < am.count; ++k) {
+                    if (const int code = kernels.det(n, A + k * n * n, D[k])) {   // overflow / underflow
+                        failed = k;
+                        return code;
+                    }
+                }
                 return 0;
             });
+        }
+        if (status != 0) {
+            log::raise<log::code::det_out_of_range>(where, failed,
+                                                   status == static_cast<int>(backend::det_status::overflow) ? "overflows" : "underflows");
         }
         if constexpr (autograd::differentiable<T>) {
             if (autograd::needs_graph(a)) {
@@ -276,6 +328,7 @@ namespace cognitive::detail {
             auto ws = out.s.request_write();
             auto wv = out.vh.request_write();
             const T* A = in.data() + pa.offset();
+            require_finite_input(where, A, m * n, am.count);
             info = with_linalg<B, T>(where, m * n, [&](auto kernels) {
                 for (std::size_t b = 0; b < am.count; ++b) {
                     if (const int code = kernels.svd(m, n, A + b * m * n, wu.data() + b * m * k, ws.data() + b * k,
@@ -286,6 +339,11 @@ namespace cognitive::detail {
                 }
                 return 0;
             });
+            if (info == 0) {
+                require_finite_result(where, wu.data(), m * k, am.count);
+                require_finite_result(where, ws.data(), k, am.count);
+                require_finite_result(where, wv.data(), k * n, am.count);
+            }
         }
         if (info != 0) log::raise<log::code::svd_no_convergence>(where, failed);
         return out;

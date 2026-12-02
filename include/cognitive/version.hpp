@@ -7,8 +7,8 @@
 
 #define COGNITIVE_VERSION_MAJOR 0
 #define COGNITIVE_VERSION_MINOR 5
-#define COGNITIVE_VERSION_PATCH 1
-#define COGNITIVE_VERSION_STRING "0.5.1"
+#define COGNITIVE_VERSION_PATCH 2
+#define COGNITIVE_VERSION_STRING "0.5.2"
 
 namespace cognitive {
     inline constexpr int version_major = COGNITIVE_VERSION_MAJOR;

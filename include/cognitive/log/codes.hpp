@@ -76,6 +76,9 @@ namespace cognitive::log {
         linalg_rhs_shape       = 411,
         linalg_singular        = 412,
         svd_no_convergence     = 413,
+        linalg_non_finite      = 414,
+        linalg_result_not_finite = 415,
+        det_out_of_range       = 416,
         // ---- 5xx: autograd --------------------------------------------
         backward_no_grad       = 501,
         backward_non_scalar    = 502,
@@ -209,6 +212,13 @@ namespace cognitive::log {
              "the system has no unique solution"},
             {svd_no_convergence, error, runtime_error,
              "the singular value decomposition did not converge (matrix {} in the batch)"},
+            {linalg_non_finite, error, invalid_argument,
+             "the input of matrix {} in the batch contains NaN or Inf, so no reliable result exists"},
+            {linalg_result_not_finite, error, runtime_error,
+             "the result for matrix {} in the batch is not finite (NaN or Inf) although the input is: the problem "
+             "overflows the element type or is too badly conditioned"},
+            {det_out_of_range, error, runtime_error,
+             "the determinant of matrix {} in the batch {} the element type, so it cannot be represented"},
             {inplace_shape, error, invalid_argument,
              "in-place operation: the result of broadcasting {} with {} has shape {}, which cannot be stored in a tensor of shape {}"},
 
