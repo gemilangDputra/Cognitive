@@ -11,7 +11,7 @@
 #include <cognitive/ops/functors.hpp>
 #include <cognitive/properties/is_contiguous.hpp>
 #include <cognitive/shape/broadcast.hpp>
-#include <cognitive/tensor/declaration.hpp>
+#include <cognitive/tensor/core.hpp>
 
 /**
  * @file inplace.hpp

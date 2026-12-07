@@ -19,7 +19,7 @@
 #include <cognitive/ops/unary_math.hpp>
 #include <cognitive/properties/is_can_math.hpp>
 #include <cognitive/properties/is_like_tensor.hpp>
-#include <cognitive/tensor/declaration.hpp>
+#include <cognitive/tensor/core.hpp>
 
 /**
  * @file power.hpp

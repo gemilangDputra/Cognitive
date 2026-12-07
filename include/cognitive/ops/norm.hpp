@@ -9,10 +9,11 @@
 #include <cognitive/ops/arithmetic.hpp>
 #include <cognitive/ops/elementwise.hpp>
 #include <cognitive/ops/power.hpp>
+#include <cognitive/ops/reduce.hpp>
 #include <cognitive/ops/reduce_dim.hpp>
 #include <cognitive/ops/unary_math.hpp>
 #include <cognitive/shape/validate.hpp>
-#include <cognitive/tensor/declaration.hpp>
+#include <cognitive/tensor/core.hpp>
 
 /**
  * @file norm.hpp

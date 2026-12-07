@@ -1,0 +1,34 @@
+#pragma once
+
+#include <cognitive/version.hpp>
+
+/**
+ * @file config.hpp
+ * @brief Generated Cognitive core configuration (do not edit).
+ *
+ * Which optional backends and modules are compiled into this build. The values
+ * come from the CMake options, for example:
+ *
+ *     cmake -B build -DCOGNITIVE_USE_BLAS=ON -DCOGNITIVE_USE_VISION=ON
+ *
+ * A macro is 1 only when CMake enabled the feature *and* found what it needs, so
+ * it is always defined: test it with `#if COGNITIVE_HAS_BLAS`, not `#ifdef`.
+ *
+ * There is no thread-limit option: the native kernels size themselves from the
+ * hardware, and BLAS / oneDNN use their own thread pools (OPENBLAS_NUM_THREADS,
+ * OMP_NUM_THREADS, ... as usual).
+ */
+
+#cmakedefine01 COGNITIVE_HAS_BLAS
+#cmakedefine01 COGNITIVE_HAS_LAPACK
+#cmakedefine01 COGNITIVE_HAS_EIGEN
+#cmakedefine01 COGNITIVE_HAS_ONEDNN
+#cmakedefine01 COGNITIVE_HAS_VISION
+
+namespace cognitive::config {
+    inline constexpr bool has_blas   = COGNITIVE_HAS_BLAS   != 0;
+    inline constexpr bool has_lapack = COGNITIVE_HAS_LAPACK != 0;
+    inline constexpr bool has_eigen  = COGNITIVE_HAS_EIGEN  != 0;
+    inline constexpr bool has_onednn = COGNITIVE_HAS_ONEDNN != 0;
+    inline constexpr bool has_vision = COGNITIVE_HAS_VISION != 0;
+}

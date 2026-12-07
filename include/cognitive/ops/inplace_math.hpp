@@ -16,7 +16,7 @@
 #include <cognitive/ops/unary_extra.hpp>
 #include <cognitive/ops/unary_math.hpp>
 #include <cognitive/properties/is_contiguous.hpp>
-#include <cognitive/tensor/declaration.hpp>
+#include <cognitive/tensor/core.hpp>
 
 /**
  * @file inplace_math.hpp

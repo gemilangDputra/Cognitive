@@ -1,0 +1,19 @@
+#pragma once
+
+/**
+ * @file config.hpp
+ * @brief Generated cognitive_vision configuration (do not edit).
+ *
+ * The capabilities the vision module was built with. Always defined as 0 or 1:
+ * test with `#if`, not `#ifdef`.
+ */
+
+#cmakedefine01 COGNITIVE_VISION_HAS_FFMPEG
+#cmakedefine01 COGNITIVE_VISION_HAS_FFMPEG_CLI
+#cmakedefine01 COGNITIVE_VISION_HAS_STB_IMAGE
+
+namespace cognitive::vision::config {
+    inline constexpr bool has_ffmpeg     = COGNITIVE_VISION_HAS_FFMPEG     != 0;
+    inline constexpr bool has_ffmpeg_cli = COGNITIVE_VISION_HAS_FFMPEG_CLI != 0;
+    inline constexpr bool has_stb_image  = COGNITIVE_VISION_HAS_STB_IMAGE  != 0;
+}

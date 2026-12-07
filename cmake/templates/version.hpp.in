@@ -1,0 +1,20 @@
+#pragma once
+
+/**
+ * @file version.hpp
+ * @brief Generated Cognitive version information (do not edit).
+ *
+ * The version is defined once, in `project(cognitive VERSION ...)`.
+ */
+
+#define COGNITIVE_VERSION_MAJOR @PROJECT_VERSION_MAJOR@
+#define COGNITIVE_VERSION_MINOR @PROJECT_VERSION_MINOR@
+#define COGNITIVE_VERSION_PATCH @PROJECT_VERSION_PATCH@
+#define COGNITIVE_VERSION_STRING "@PROJECT_VERSION@"
+
+namespace cognitive {
+    inline constexpr int version_major = COGNITIVE_VERSION_MAJOR;
+    inline constexpr int version_minor = COGNITIVE_VERSION_MINOR;
+    inline constexpr int version_patch = COGNITIVE_VERSION_PATCH;
+    inline constexpr const char* version_string = COGNITIVE_VERSION_STRING;
+}

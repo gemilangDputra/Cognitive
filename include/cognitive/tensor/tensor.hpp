@@ -2,28 +2,18 @@
 
 /**
  * @file tensor.hpp
- * @brief The public tensor header: the class plus every definition.
+ * @brief The whole tensor API: the tensor (`core.hpp`) plus every operation.
  *
- * Include this (or `<cognitive/cognitive.hpp>`). The headers it pulls in are
- * the parts of the implementation, one responsibility each; they include
- * `tensor/declaration.hpp` and exactly what they use, so each compiles alone
- * (checked by the `header_self_contained` CMake target).
+ * Include this when you want all of it at once. Every part is also usable on its own, and that
+ * is what the library headers do: `<cognitive/tensor/core.hpp>` is the tensor without mathematics
+ * and each `<cognitive/ops/x.hpp>` adds one operation on top of it. They include exactly what
+ * they use, so each compiles and links alone (checked by the `cognitive_header_check` and
+ * `cognitive_standalone_check` CMake targets).
  */
 
-#include <cognitive/tensor/declaration.hpp>
+#include <cognitive/tensor/core.hpp>
 
-// Definitions, one file per responsibility.
-#include <cognitive/tensor/constructors.hpp>
-#include <cognitive/tensor/factories.hpp>
-#include <cognitive/tensor/range_factories.hpp>
-#include <cognitive/tensor/random_factories.hpp>
-#include <cognitive/tensor/access.hpp>
-#include <cognitive/tensor/views.hpp>
-#include <cognitive/tensor/reshape.hpp>
-#include <cognitive/tensor/copy.hpp>
-#include <cognitive/tensor/autograd_api.hpp>
-#include <cognitive/tensor/diag.hpp>
-#include <cognitive/tensor/inplace_views.hpp>
+// Operations, one file per responsibility.
 #include <cognitive/ops/arithmetic.hpp>
 #include <cognitive/ops/inplace.hpp>
 #include <cognitive/ops/compare.hpp>

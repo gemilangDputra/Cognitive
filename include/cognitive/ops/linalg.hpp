@@ -21,7 +21,7 @@
 #include <cognitive/ops/paired_read.hpp>
 #include <cognitive/properties/is_can_math.hpp>
 #include <cognitive/shape/validate.hpp>
-#include <cognitive/tensor/declaration.hpp>
+#include <cognitive/tensor/core.hpp>
 
 /**
  * @file linalg.hpp

@@ -93,7 +93,7 @@ Cognitive uses a combination of required and optional dependencies.
 | Eigen | Optional | Additional numerical computing dependency |
 | LAPACK | Optional | Linear algebra routines |
 
-`spdlog` is the only mandatory third-party library. If it cannot be found through `find_package`, CMake can download it automatically when `COGNITIVE_FETCH_SPDLOG` is enabled.
+`spdlog` is the only mandatory third-party library. If it is not on the system, configure with `-DCOGNITIVE_TRY_INSTALL_SPDLOG=ON` (package manager) or `-DCOGNITIVE_FORCE_INSTALL_SPDLOG=ON` (clone and build); without either, configuring stops with a fatal error that says so.
 
 Optional backends and dependencies are only enabled when explicitly requested.
 
@@ -127,9 +127,24 @@ cmake --build build
 | `COGNITIVE_USE_LAPACK` | `OFF` | Enable LAPACK integration (implies BLAS) |
 | `COGNITIVE_USE_ONEDNN` | `OFF` | Enable the oneDNN backend |
 | `COGNITIVE_USE_EIGEN` | `OFF` | Enable Eigen integration |
-| `COGNITIVE_FETCH_SPDLOG` | `ON` | Download spdlog when `find_package` cannot find it |
-| `COGNITIVE_BUILD_PLAYGROUND` | `OFF` | Build the developer Playground |
+| `COGNITIVE_USE_VISION` | `OFF` | Build [`cognitive_vision`](include/cognitive_vision/README.md) (images and video); headers are `<cognitive_vision/cognitive_vision.hpp>` |
+| `COGNITIVE_TRY_INSTALL_<NAME>` / `_ALL` | `OFF` | Install a missing dependency (`SPDLOG`, `EIGEN`, `BLAS`, `LAPACK`, `ONEDNN`, `FFMPEG`, `STB_IMAGE`) with the package manager, into `library_dependancy/` only (never system wide) |
+| `COGNITIVE_FORCE_INSTALL_<NAME>` / `_ALL` | `OFF` (`ON` for stb_image) | Clone and build a missing dependency from source; large libraries (BLAS, LAPACK, oneDNN, ffmpeg) work too but warn first because it can take long |
+| `COGNITIVE_<NAME>_ROOT` | none | Use your own copy of a dependency; nothing is searched or installed for it |
+| `COGNITIVE_DEPENDENCY_DIR` | `library_dependancy/` | Where installed or built dependencies go |
+| `COGNITIVE_BUILD_TESTS` | `ON` top-level | Build the test suite |
+| `COGNITIVE_BUILD_EXAMPLES` | `ON` top-level | Build the examples |
+| `COGNITIVE_BUILD_PLAYGROUND` | `ON` top-level | Build the developer Playground |
+| `COGNITIVE_BUILD_VISION_TESTS` | `ON` top-level | Build the vision tests (`tests_vision/`, separate from `tests/`); only when `COGNITIVE_USE_VISION` is ON |
+| `COGNITIVE_BUILD_VISION_EXAMPLES` | `ON` top-level | Build the vision examples (`examples_vision/`, separate from `examples/`); only when `COGNITIVE_USE_VISION` is ON |
 | `COGNITIVE_SANITIZER` | none | Enable the `address`, `undefined`, or `thread` sanitizer |
+| `COGNITIVE_VERBOSE` | `ON` top-level | Print informational configure messages |
+
+When Cognitive is added to another project with `add_subdirectory()` or `FetchContent`, tests, examples and verbose output are off by default.
+
+Every directory in `include/` is a module. `include/cognitive/` is the main module and is always on; any other one, such as `include/cognitive_vision/`, holds its own headers, `src/` and `CMakeLists.txt`, and its compiled library (`cognitive_vision`) exists only when you switch it on at configure time. `<cognitive/config.hpp>` records what is on (`COGNITIVE_HAS_VISION`).
+
+The CMake code is split into managers and one-file plug-ins for backends, dependencies and modules. See [cmake/README.md](cmake/README.md) for the layout and for how to add a backend or a module.
 
 ### Developer Playground
 
@@ -299,7 +314,8 @@ Cognitive uses a modular internal header structure. Each file is designed to hav
 
 ```text
 include/cognitive/
-  cognitive.hpp         umbrella
+  cognitive.hpp         umbrella (convenience; no library header needs it)
+  tensor/core.hpp       the tensor without mathematics; each ops/*.hpp builds on it and works alone
   config.hpp            compile-time configuration
 
   core/                 shape_t, geometry, layout, slice, shape_text

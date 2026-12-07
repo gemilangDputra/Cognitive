@@ -12,7 +12,7 @@
 #include <cognitive/ops/pairwise.hpp>
 #include <cognitive/properties/is_can_cast.hpp>
 #include <cognitive/properties/is_can_math.hpp>
-#include <cognitive/tensor/declaration.hpp>
+#include <cognitive/tensor/core.hpp>
 
 /**
  * @file clamp.hpp

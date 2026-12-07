@@ -6,7 +6,7 @@
 #include <cognitive/ops/accumulate.hpp>
 #include <cognitive/ops/arithmetic.hpp>
 #include <cognitive/shape/validate.hpp>
-#include <cognitive/tensor/declaration.hpp>
+#include <cognitive/tensor/core.hpp>
 
 /**
  * @file reduce.hpp

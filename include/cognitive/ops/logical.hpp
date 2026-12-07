@@ -5,7 +5,7 @@
 #include <cognitive/properties/is_can_compare.hpp>
 #include <cognitive/properties/is_like_tensor.hpp>
 #include <cognitive/shape/validate.hpp>
-#include <cognitive/tensor/declaration.hpp>
+#include <cognitive/tensor/core.hpp>
 
 /**
  * @file logical.hpp

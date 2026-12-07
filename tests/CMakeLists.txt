@@ -1,25 +1,45 @@
-# One executable per file; each is registered with CTest.
-foreach(name construct view reshape print thread ops error autograd blas parallel requires_grad logic reduce diag math inplace_views backend version mathx linalg)
-    add_executable(test_${name} test_${name}.cpp)
-    target_link_libraries(test_${name} PRIVATE cognitive::cognitive cognitive_dev_flags)
-    add_test(NAME ${name} COMMAND test_${name})
+# One executable per test_<name>.cpp, each registered with CTest.
+# To add a test: create test_<name>.cpp and add <name> to the list below.
+set(COGNITIVE_TESTS
+    autograd
+    backend
+    blas
+    construct
+    diag
+    error
+    inplace_views
+    linalg
+    logic
+    math
+    mathx
+    ops
+    parallel
+    print
+    reduce
+    requires_grad
+    reshape
+    thread
+    version
+    view
+)
+
+foreach(name IN LISTS COGNITIVE_TESTS)
+    cognitive_add_test(${name} LINK cognitive::cognitive cognitive_dev_flags)
 endforeach()
 
-# ---------------------------------------------------------------------------
-# Every public header must compile on its own (no hidden include order) and
-# twice in a row (include guards). One generated translation unit per header;
-# the objects are built by the `header_self_contained` test, not by `all`.
-# ---------------------------------------------------------------------------
-file(GLOB_RECURSE _cognitive_headers CONFIGURE_DEPENDS
-     RELATIVE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/include/*.hpp")
-set(_cognitive_header_units "")
-foreach(header IN LISTS _cognitive_headers)
-    string(MAKE_C_IDENTIFIER "${header}" id)
-    set(unit "${CMAKE_CURRENT_BINARY_DIR}/header_check/${id}.cpp")
-    file(CONFIGURE OUTPUT "${unit}" CONTENT "#include <@header@>\n#include <@header@>\n" @ONLY)
-    list(APPEND _cognitive_header_units "${unit}")
-endforeach()
-add_library(cognitive_header_check OBJECT EXCLUDE_FROM_ALL ${_cognitive_header_units})
-target_link_libraries(cognitive_header_check PRIVATE cognitive::cognitive cognitive_dev_flags)
-add_test(NAME header_self_contained
-         COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target cognitive_header_check)
+# Every public header, source and generated, compiles on its own and twice in a row.
+# The headers of include/cognitive_vision/ belong to the optional cognitive_vision module and
+# are checked by its own tests (they refuse to compile when the module is not enabled).
+cognitive_add_header_check(cognitive_header_check
+    EXCLUDE "^cognitive_vision/"
+    INCLUDE_DIRS
+        "${PROJECT_SOURCE_DIR}/include"
+        "${PROJECT_BINARY_DIR}/generated"
+    LINK
+        cognitive::cognitive cognitive_dev_flags)
+
+# Every library header works without an umbrella: each file of standalone/ includes one header and
+# must link (see cognitive_add_standalone_check).
+cognitive_add_standalone_check(cognitive_standalone_check
+    DIR "${CMAKE_CURRENT_SOURCE_DIR}/standalone"
+    LINK cognitive::cognitive cognitive_dev_flags)

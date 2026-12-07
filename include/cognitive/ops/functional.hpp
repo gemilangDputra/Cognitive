@@ -16,7 +16,7 @@
 #include <cognitive/ops/matmul.hpp>
 #include <cognitive/ops/norm.hpp>
 #include <cognitive/ops/reduce.hpp>
-#include <cognitive/tensor/declaration.hpp>
+#include <cognitive/tensor/core.hpp>
 
 /**
  * @file functional.hpp

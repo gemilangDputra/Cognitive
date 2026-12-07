@@ -9,7 +9,7 @@
 #include <cognitive/ops/accumulate.hpp>
 #include <cognitive/ops/matmul_plan.hpp>
 #include <cognitive/ops/paired_read.hpp>
-#include <cognitive/tensor/declaration.hpp>
+#include <cognitive/tensor/core.hpp>
 
 /**
  * @file matmul.hpp

@@ -6,7 +6,7 @@
 
 #include <cognitive/ops/reduce_dim.hpp>
 #include <cognitive/shape/validate.hpp>
-#include <cognitive/tensor/declaration.hpp>
+#include <cognitive/tensor/core.hpp>
 
 /**
  * @file arg_extrema.hpp

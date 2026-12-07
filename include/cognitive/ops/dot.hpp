@@ -3,7 +3,7 @@
 #include <cognitive/backend/tags.hpp>
 #include <cognitive/ops/arithmetic.hpp>
 #include <cognitive/ops/matmul.hpp>
-#include <cognitive/tensor/declaration.hpp>
+#include <cognitive/tensor/core.hpp>
 
 /**
  * @file dot.hpp
