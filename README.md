@@ -11,10 +11,12 @@ Cognitive is intended to be more than a tensor library. It serves as a computati
 ## Table of Contents
 
 - [Project Vision](#project-vision)
+- [Cognitive Vision](include/cognitive_vision/README.md)
 - [Highlights](#highlights)
 - [Quick Example](#quick-example)
 - [Dependencies](#dependencies)
 - [Build](#build)
+  - [Build Script (build.sh)](BUILD.md)
 - [Backends: Native First, Accelerators Optional](#backends-native-first-accelerators-optional)
 - [Layout: One File, One Responsibility](#layout-one-file-one-responsibility)
 - [The Tensor](#the-tensor)
@@ -34,7 +36,7 @@ Cognitive is designed to evolve into a family of modular computational libraries
 
 | Module | Scope |
 | --- | --- |
-| **Cognitive Vision** | Computer vision and image processing |
+| [**Cognitive Vision**](include/cognitive_vision/README.md) | Computer vision and image processing, including reading and writing video (FFmpeg) |
 | **Cognitive Learn** | Machine learning, neural network building blocks, and deep learning operations |
 | **Cognitive Wave** | Signal processing, including the Fast Fourier Transform (FFT) |
 | **Cognitive Lab** | Scientific computing, experimentation, and research tooling |
@@ -92,6 +94,8 @@ Cognitive uses a combination of required and optional dependencies.
 | oneDNN | Optional | Optimized tensor operations |
 | Eigen | Optional | Additional numerical computing dependency |
 | LAPACK | Optional | Linear algebra routines |
+| FFmpeg | Optional (Vision) | Reading and writing video files |
+| stb_image | Optional (Vision) | Loading and saving image files |
 
 `spdlog` is the only mandatory third-party library. If it is not on the system, configure with `-DCOGNITIVE_TRY_INSTALL_SPDLOG=ON` (package manager) or `-DCOGNITIVE_FORCE_INSTALL_SPDLOG=ON` (clone and build); without either, configuring stops with a fatal error that says so.
 
@@ -109,6 +113,17 @@ ctest --test-dir build
 
 This builds Cognitive with its native implementation and required dependencies.
 
+### Build Script
+
+On Linux and macOS, `build.sh` wraps the CMake steps above: it configures into `build/Release` or `build/Debug`, installs or builds missing dependencies on request, and then builds. Examples:
+
+```bash
+./build.sh --release --try-install blas,eigen
+./build.sh --debug --generator Ninja --use-dependency vision --try-install ffmpeg,stb_image
+```
+
+All options are described in [BUILD.md](BUILD.md), which also covers the script's behavior and its limits.
+
 ### Build with Accelerators
 
 ```bash
@@ -119,6 +134,18 @@ cmake -S . -B build \
 cmake --build build
 ```
 
+### Build with Vision (Images and Video)
+
+```bash
+cmake -S . -B build \
+    -DCOGNITIVE_USE_VISION=ON \
+    -DCOGNITIVE_TRY_INSTALL_FFMPEG=ON
+
+cmake --build build
+```
+
+Video reading and writing (`save_video`, `load_video`, `video_writer`) needs FFmpeg with the codecs you plan to use. `mpeg4` and `mjpeg` are usually built in; `libx264` and `libx265` depend on how FFmpeg was compiled. See [cognitive_vision](include/cognitive_vision/README.md).
+
 ### CMake Options
 
 | Option | Default | Meaning |
@@ -128,10 +155,10 @@ cmake --build build
 | `COGNITIVE_USE_ONEDNN` | `OFF` | Enable the oneDNN backend |
 | `COGNITIVE_USE_EIGEN` | `OFF` | Enable Eigen integration |
 | `COGNITIVE_USE_VISION` | `OFF` | Build [`cognitive_vision`](include/cognitive_vision/README.md) (images and video); headers are `<cognitive_vision/cognitive_vision.hpp>` |
-| `COGNITIVE_TRY_INSTALL_<NAME>` / `_ALL` | `OFF` | Install a missing dependency (`SPDLOG`, `EIGEN`, `BLAS`, `LAPACK`, `ONEDNN`, `FFMPEG`, `STB_IMAGE`) with the package manager, into `library_dependancy/` only (never system wide) |
+| `COGNITIVE_TRY_INSTALL_<NAME>` / `_ALL` | `OFF` | Install a missing dependency (`SPDLOG`, `EIGEN`, `BLAS`, `LAPACK`, `ONEDNN`, `FFMPEG`, `STB_IMAGE`) with the package manager, into `libraries/` only (never system wide) |
 | `COGNITIVE_FORCE_INSTALL_<NAME>` / `_ALL` | `OFF` (`ON` for stb_image) | Clone and build a missing dependency from source; large libraries (BLAS, LAPACK, oneDNN, ffmpeg) work too but warn first because it can take long |
 | `COGNITIVE_<NAME>_ROOT` | none | Use your own copy of a dependency; nothing is searched or installed for it |
-| `COGNITIVE_DEPENDENCY_DIR` | `library_dependancy/` | Where installed or built dependencies go |
+| `COGNITIVE_DEPENDENCY_DIR` | `libraries/` | Where installed or built dependencies go |
 | `COGNITIVE_BUILD_TESTS` | `ON` top-level | Build the test suite |
 | `COGNITIVE_BUILD_EXAMPLES` | `ON` top-level | Build the examples |
 | `COGNITIVE_BUILD_PLAYGROUND` | `ON` top-level | Build the developer Playground |
@@ -474,349 +501,4 @@ Views share the underlying storage.
 
 - `slice(dim, start, end)` uses strict `[start, end)` bounds. Out-of-range indices are errors.
 - The `slice` range overload follows NumPy-style rules: bounds are clamped and negative indices are interpreted from the end.
-- Slice steps must be greater than or equal to one.
-- `expand` uses stride zero and does not allocate new memory.
-- `reshape` and `flatten` return views only. If the current strides do not permit the requested shape, the operation fails and suggests using a copy first:
-
-```cpp
-t.copy().reshape(...);
-```
-
-### Indexing
-
-Indexing uses `operator()`. The `[]` operator was removed. Indices may be negative.
-
-```cpp
-a(0, -1) = 5;
-
-double v = a(1, 2);
-
-auto col = a(slice{}, 1);
-```
-
-Integer indices drop dimensions, while slices preserve them. Element references use storage locking for individual access.
-
-### In-Place Views
-
-Every view function has a trailing-underscore form that modifies the tensor handle itself.
-
-```cpp
-t.transpose_(0, 1);
-```
-
-This is equivalent to:
-
-```cpp
-t = t.transpose(0, 1);
-```
-
-Available in-place view operations: `transpose_`, `permute_`, `slice_`, `select_`, `unsqueeze_`, `squeeze_`, `expand_`, `reshape_`, `flatten_`, `diagonal_`.
-
-No elements are moved, and other handles are unaffected. If an operation fails, the original handle remains unchanged.
-
-### Const Views
-
-A view created from a `const` tensor becomes a const view. It remains readable but cannot be modified. Constness is preserved through copies and further view operations.
-
----
-
-## Arithmetic
-
-Cognitive supports `+`, `-`, `*`, `/`, and unary `-`.
-
-All arithmetic operations support NumPy-style broadcasting. Scalar operands are supported on either side:
-
-```cpp
-auto a = x * 2;
-auto b = 1 - x;
-auto c = x / 2.5;
-```
-
-Scalars are converted to the tensor element type and treated like zero-dimensional tensors for broadcasting.
-
-### In-Place Arithmetic
-
-```cpp
-x += y;
-x -= y;
-x *= y;
-x /= y;
-```
-
-- In-place operations accept tensors or scalars.
-- Tensor operands may broadcast to the target shape, but cannot enlarge the target.
-- They write through every handle sharing the same storage.
-- Writing in place to a tensor requiring gradients produces a warning.
-- In-place operations may use BLAS `axpy` / `scal` or oneDNN when the target is a suitable packed tensor.
-
----
-
-## Element-wise Math
-
-Supported element-wise operations include `abs`, `sign`, `square`, `sqrt`, `exp`, `log`, `floor`, `ceil`, `trunc`, `round`, `maximum`, `minimum`, `clamp`, `clamp_min`, and `clamp_max`.
-
-- `round` uses round-half-to-even.
-- `maximum` and `minimum` support two broadcastable tensors or a tensor and a scalar.
-- NaN values propagate through `maximum` and `minimum`.
-- `clamp` supports scalar or tensor bounds. If `lo > hi`, the result is `hi`, following NumPy clipping behavior.
-
-```cpp
-auto y = x.abs();
-
-auto r = cognitive::maximum(x, 0.f);
-
-auto c = x.clamp(-1.f, 1.f);
-
-x.clamp_(-1.f, 1.f);
-
-x.neg_().abs_().sqrt_();
-```
-
-`maximum(x, 0.f)` can be used as a ReLU-style operation.
-
-All operations are differentiable, with the following gradient behavior:
-
-- `maximum` splits gradients evenly on ties.
-- `sign`, `floor`, `ceil`, `trunc`, and similar operations have zero gradients.
-
-Operations only require the capabilities they use:
-
-- `abs` requires negation and comparison.
-- `maximum` and `clamp` only require comparison.
-- Other mathematical operations require fractional-number capabilities.
-
-All supported operations accept backend selection:
-
-```cpp
-auto y = cognitive::abs<backend::onednn>(x);
-```
-
-### Power
-
-Power is available as a tensor or a number exponent, and with a backend:
-
-```cpp
-x.pow(e);
-x.pow(2.0);
-cognitive::pow(2.0, x);
-cognitive::pow<backend::eigen>(x, e);
-x.pow_(e);
-x.pow_(2.0);
-```
-
-Gradients follow PyTorch: `e * x^(e-1)` for the base and `x^e * ln(x)` for the exponent, each summed back to its operand's shape. It needs a fractional element type.
-
-### Trigonometric and Related Functions
-
-Trigonometric, hyperbolic and related functions are available as free functions, members, and in place:
-
-```cpp
-cognitive::sin(x);
-x.sin();
-x.sin_();
-cognitive::sin<backend::eigen>(x);
-```
-
-The set is `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`, plus `cbrt`, `rsqrt` (`1 / sqrt(x)`), `reciprocal`, `sigmoid`, `log2`, `log10` and `exp2`.
-
-Angles are radians. Out-of-domain inputs give NaN like `<cmath>`. All have gradients.
-
-### Index and Norm Reductions
-
-These work over everything or along a dimension, as free functions and members:
-
-```cpp
-x.argmax();
-x.argmin(1, true);
-x.norm(2.0);
-x.norm(1.0, 0);
-x.length();
-a.distance(b);
-cognitive::norm(x, inf, 1);
-```
-
-- `argmax` and `argmin` return an `int64` tensor (flattened row-major index without a dimension; the first of equal elements wins; no gradient).
-- `norm(p)` is the p-norm: `2` is Euclidean, `1` is the sum of absolute values, plus or minus infinity is the largest or smallest absolute value, `0` is the number of nonzeros, and otherwise it is `(sum |x|^p)^(1/p)`.
-- `length` is `norm(2)`, and `distance(b, p)` is `norm(a - b, p)`.
-- Gradients follow PyTorch (0 where the norm is 0, ties split evenly for the infinity norms).
-- These reductions have no in-place form because the shape or type changes.
-
-### Natural Logarithm
-
-```cpp
-x.log();
-cognitive::ln(x);
-```
-
-> `cognitive::log` is reserved for the reporting namespace.
-
----
-
-## Linear Algebra
-
-`solve`, `inv`, `det` and the reduced `svd` work on the last two dimensions; leading dimensions are a batch.
-
-```cpp
-auto x = cognitive::solve(a, b);
-auto inverse = a.inv();
-auto d = a.det();
-auto [u, s, vh] = cognitive::svd(a);
-```
-
-- `a.solve(b)` is `x` with `a x = b` (`b` is `n x k`, or a vector for a 2-d `a`).
-- `svd` is the reduced decomposition: `u` is `m x k`, `s` has `k` values in descending order, `vh` is `k x n` with `k = min(m, n)`, and `a = u * diag(s) * vh`. The signs of singular vectors are not unique and differ between backends.
-- `solve`, `inv` and `det` have gradients (the backward pass of `det` needs an invertible matrix); `svd` has none.
-- A singular matrix is an error for `solve` and `inv`, and `det` of it is 0.
-
-### Linear Algebra Backends
-
-| Backend | Behavior |
-| --- | --- |
-| `backend::native` | LU with partial pivoting and a Jacobi SVD; any fractional element type; always available |
-| `backend::lapack` | `getrf`, `getrs` and `gesdd` (`float`, `double`); needs `-DCOGNITIVE_USE_LAPACK=ON` |
-| `backend::eigen` | `PartialPivLU` and `BDCSVD` (`float`, `double`) |
-| `backend::automatic` | LAPACK, then Eigen, for matrices of at least `backend::linalg_min_elements` entries and while `enable_lapack` and `enable_eigen` are on; otherwise native |
-| `backend::blas`, `backend::onednn` | Report an error: neither library has linear algebra routines |
-
-For LAPACK, the Fortran symbols are declared by the library, so no LAPACKE is needed. Define `COGNITIVE_LAPACK_INT` if the library uses a different integer width than `int`.
-
-An explicit backend is strict, like everywhere else: `cognitive::solve<backend::lapack>(a, b)` reports an error if LAPACK is not compiled in or the element type is not `float` or `double`. `backend::lapack` is rejected by every other operation.
-
----
-
-## Free Functions
-
-Every operation is also available as a free function in the `cognitive::` namespace.
-
-```cpp
-auto a = t.max(1);
-auto b = cognitive::max(t, 1);
-```
-
-Both perform the same operation. Available free functions include:
-
-| Group | Functions |
-| --- | --- |
-| Reductions | `sum`, `mean`, `max`, `min` |
-| Logical reductions | `all`, `any` |
-| Products | `dot`, `matmul` |
-| Arithmetic | `add`, `subtract`, `multiply`, `divide` |
-| Pairwise and clamping | `maximum`, `minimum`, `clamp` |
-| Math | `abs`, and other mathematical operations |
-| Views | `transpose`, `permute`, `select`, `unsqueeze`, `squeeze`, `expand`, `reshape`, `flatten`, `diagonal` |
-| Copying | `copy`, `detach` |
-| Factories | `eye<T>(n)`, `diag(v, k)` |
-
-> The `slice` range remains a separate type because `cognitive::slice` is used to describe slice ranges.
->
-> `max` and `min` are reduction operations. Use `maximum` and `minimum` for element-wise pair operations.
-
----
-
-## Comparisons and Boolean Logic
-
-Comparisons are element-wise and return `tensor<bool>`.
-
-Supported operators: `==`, `!=`, `<`, `>`, `<=`, `>=`.
-
-Operands can be tensors or scalars. Scalar comparison preserves the scalar's value and does not truncate it to the tensor element type. For example, `tensor<int> < 2.5` compares against `2.5`, not `2`.
-
-### Logical Operations
-
-Supported logical operators: `!`, `&&`, `||`, `&`, `|`, `^`.
-
-- `!`, `&&`, and `||` operate on the truth value of each element. Both sides of logical binary operations are always evaluated.
-- Bitwise operators preserve the element type.
-- A tensor does not provide `operator bool`. Use reductions instead:
-
-```cpp
-auto mask = (x > 0) && (x < 10);
-
-if ((x == y).all()) {
-    // ...
-}
-
-bool any_big = (x > 100).any();
-
-auto per_row = (x > 0).all(1);
-```
-
-`all()` returns `true` for an empty tensor, while `any()` returns `false`. Dimension-based reductions also support `keepdim`.
-
----
-
-## Reductions
-
-Supported reductions: `sum`, `mean`, `max`, `min`.
-
-Without a dimension argument, reductions return a zero-dimensional tensor. Dimension-based forms:
-
-```cpp
-a.sum(dim, keepdim);
-a.mean(dim, keepdim);
-a.max(dim, keepdim);
-a.min(dim, keepdim);
-```
-
-- `max` and `min` require only the comparison capability `T < T`.
-- An empty input to `max` or `min` produces an error.
-- For integer tensors, `mean` follows integer division semantics.
-
-### Dot and Matmul
-
-`dot` follows NumPy-style dot behavior up to two dimensions. A one-dimensional dot product returns a zero-dimensional tensor.
-
-`matmul` follows NumPy `@` rules, supporting vectors and broadcastable batches.
-
-```cpp
-auto result = a.dot(b);
-
-auto product = a.matmul(b);
-```
-
----
-
-## Autograd
-
-Cognitive provides reverse-mode automatic differentiation. A tensor can be marked for gradient tracking using `autograd::requires_grad`.
-
-```cpp
-tensor<float> w(
-    {1.f, 2.f},
-    autograd::requires_grad
-);
-
-auto loss = (w * w).sum();
-
-loss.backward();
-
-w.grad();
-
-w.zero_grad();
-w.detach();
-
-w.is_leaf();
-w.grad_fn_name();
-```
-
-`grad()` returns an optional tensor representing the accumulated gradient. It is exposed as a const view.
-
-### Recorded Operations
-
-The following operations are currently recorded:
-
-- Arithmetic: `+`, `-`, `*`, `/`
-- Scalar arithmetic
-- Negation
-- `matmul`, `dot`
-- `sum`, `mean`, `max`, `min`
-- `abs`, `square`, `sqrt`, `exp`, `log`
-- `maximum`, `minimum`, `clamp`
-- `diag`, `copy`
-- Every supported view operation
-
-### View Gradients
-
-Views participate in autograd. The backward implementation applies the corresponding view operation to a zero tensor and accumulates the gradient into it.
-
-This means slices scatter gradients back to their original positions.
+- Slice steps must be greater than or equal
