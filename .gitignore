@@ -2,8 +2,9 @@ build/
 build-*/
 .cache/
 compile_commands.json
-library_dependancy/
+libraries/
 *.jpg
 *.jpeg
 *.png
-.clangd
+output/
+output-*/
