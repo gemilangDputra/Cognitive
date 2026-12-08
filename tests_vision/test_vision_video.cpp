@@ -11,6 +11,10 @@
 #include <cognitive_vision/video/pixel_format.hpp>
 #include <cognitive_vision/video/video_frame.hpp>
 #include <cognitive_vision/video/video_reader.hpp>
+#include <cognitive_vision/video/video_options.hpp>
+#include <cognitive_vision/video/video_writer.hpp>
+#include <cognitive_vision/video/load_options.hpp>
+#include <cognitive_vision/video/io.hpp>
 
 using namespace vt;
 using namespace cognitive::vision::filter;
@@ -63,6 +67,158 @@ int main() {
 
     // ---- video_reader -----------------------------------------------------------------
     CHECK_THROWS(video_reader("/nonexistent/clip.mp4"), std::runtime_error);
+
+    // ---- video_options / save_video / load_video / video_writer ------------------------
+    // No ffmpeg command line needed: the clips are made by the writer itself (mpeg4 is built into FFmpeg).
+    {
+        const video_options defaults;
+        CHECK_NEAR(defaults.fps, 30.0, 0.0);
+        CHECK(!defaults.crf.has_value());
+        CHECK(defaults == video_options{});
+        const video_options custom{.codec = "libx264", .fps = 24.0, .crf = 18, .preset = "slow",
+                                   .codec_options = {{"x264-params", "keyint=48"}}};
+        CHECK(!(custom == defaults));
+        const std::string line = to_string(custom);
+        CHECK(line.find("codec=libx264") != std::string::npos);
+        CHECK(line.find("crf=18") != std::string::npos);
+        CHECK(line.find("keyint=48") != std::string::npos);
+
+        const auto dir = std::filesystem::temp_directory_path() / "cognitive_vision_test_video_io";
+        std::filesystem::create_directories(dir);
+        const std::string path = (dir / "made.avi").string();
+
+        // a smooth picture that changes with the frame number: lossy codecs keep it close
+        const auto smooth = [](std::size_t i) {
+            image out(48, 64, 3);
+            for (std::size_t y = 0; y < 48; ++y)
+                for (std::size_t x = 0; x < 64; ++x) {
+                    out.data()(y, x, 0) = static_cast<float>(x * 3);
+                    out.data()(y, x, 1) = static_cast<float>(y * 4);
+                    out.data()(y, x, 2) = static_cast<float>(40 + 15 * i);
+                }
+            return out;
+        };
+        const auto mean_diff = [](const image& a, const image& b) {
+            double sum = 0.0;
+            for (std::size_t y = 0; y < a.height(); ++y)
+                for (std::size_t x = 0; x < a.width(); ++x)
+                    for (std::size_t c = 0; c < 3; ++c) sum += std::fabs(a.at(y, x, c) - b.at(y, x, c));
+            return sum / static_cast<double>(a.height() * a.width() * 3);
+        };
+
+        std::vector<image> pictures;
+        for (std::size_t i = 0; i < 12; ++i) pictures.push_back(smooth(i));
+        save_video(pictures, path, {.codec = "mpeg4", .fps = 12.0, .qscale = 2});
+        CHECK(std::filesystem::exists(path));
+
+        {   // the file reads back with the settings it was written with
+            video_reader reader(path);
+            CHECK_EQ(reader.width(), std::size_t{64});
+            CHECK_EQ(reader.height(), std::size_t{48});
+            CHECK_NEAR(reader.fps(), 12.0, 1e-6);
+            const video_options source = reader.encode_options();   // options of a reader, for encoding
+            CHECK_NEAR(source.fps, 12.0, 1e-6);
+            CHECK_EQ(source.width, std::size_t{64});
+            CHECK_EQ(source.height, std::size_t{48});
+            CHECK(source.codec == "mpeg4");
+            CHECK(!source.crf.has_value());
+            CHECK_NEAR(read_video_options(path).fps, 12.0, 1e-6);
+        }
+
+        const std::vector<video_frame> all = load_video(path);
+        CHECK_EQ(all.size(), std::size_t{12});
+        for (std::size_t i = 0; i < all.size(); ++i) {
+            CHECK_EQ(all[i].index(), static_cast<std::int64_t>(i));
+            CHECK(mean_diff(all[i].to_image(), pictures[i]) < 8.0);
+        }
+
+        // only the frames asked for
+        const auto part = load_video(path, {.first = 2, .count = 3, .step = 4});
+        CHECK_EQ(part.size(), std::size_t{3});
+        CHECK_EQ(part[0].index(), std::int64_t{2});
+        CHECK_EQ(part[1].index(), std::int64_t{6});
+        CHECK_EQ(part[2].index(), std::int64_t{10});
+        CHECK_EQ(load_video(path, {.first = 10}).size(), std::size_t{2});
+        CHECK_EQ(load_video(path, {.count = 0}).size(), std::size_t{0});
+        CHECK_THROWS(load_video(path, {.first = 50}), std::out_of_range);
+        CHECK_THROWS(load_video(path, {.first = -1}), std::invalid_argument);
+        CHECK_THROWS(load_video(path, {.step = 0}), std::invalid_argument);
+        CHECK_THROWS(load_video(path, {.count = -2}), std::invalid_argument);
+
+        {   // skip() drops a frame without converting it, and counts it
+            video_reader reader(path);
+            CHECK(reader.skip());
+            CHECK_EQ(reader.frames_read(), std::int64_t{1});
+            CHECK_EQ(reader.read()->index(), std::int64_t{1});
+        }
+
+        // frames in, frames out; the source's options with another quality, size and container
+        video_options again = video_reader(path).encode_options();
+        again.qscale = 5;
+        again.width = 32;
+        again.height = 24;
+        again.container = "matroska";
+        const std::string other = (dir / "again.mkv").string();
+        save_video(all, other, again);
+        const auto small = load_video(other);
+        CHECK_EQ(small.size(), std::size_t{12});
+        CHECK_EQ(small[0].width(), std::size_t{32});
+        CHECK_EQ(small[0].height(), std::size_t{24});
+
+        {   // video_writer: frame by frame, pictures and frames
+            video_writer writer((dir / "streamed.avi").string(), {.codec = "mpeg4", .fps = 25.0});
+            CHECK_EQ(writer.frames_written(), std::int64_t{0});
+            CHECK_EQ(writer.width(), std::size_t{0});
+            writer.write(pictures[0]);
+            writer.write(all[1]);
+            CHECK_EQ(writer.frames_written(), std::int64_t{2});
+            CHECK_EQ(writer.width(), std::size_t{64});
+            CHECK_THROWS(writer.write(image::full(10, 10, 3, 0.0f)), std::invalid_argument);   // other size
+            writer.close();
+            writer.close();   // again: nothing
+            CHECK_THROWS(writer.write(pictures[0]), std::runtime_error);
+        }
+        CHECK_EQ(load_video((dir / "streamed.avi").string()).size(), std::size_t{2});
+
+        // gray pictures work too
+        save_video(std::vector<image>{image::full(16, 16, 1, 100.0f), image::full(16, 16, 1, 120.0f)},
+                   (dir / "gray.avi").string(), {.codec = "mpeg4"});
+        CHECK_EQ(load_video((dir / "gray.avi").string()).size(), std::size_t{2});
+
+        {   // H.264 with crf, when this FFmpeg has libx264: a lower crf gives a bigger, closer file
+            const std::string good = (dir / "crf10.mp4").string(), poor = (dir / "crf40.mp4").string();
+            try {
+                save_video(pictures, good, {.codec = "libx264", .fps = 12.0, .crf = 10, .preset = "ultrafast",
+                                            .container_options = {{"movflags", "+faststart"}}});
+                save_video(pictures, poor, {.codec = "libx264", .fps = 12.0, .crf = 40, .preset = "ultrafast"});
+                CHECK(std::filesystem::file_size(good) > std::filesystem::file_size(poor));
+                const auto decoded = load_video(good);
+                CHECK_EQ(decoded.size(), std::size_t{12});
+                CHECK(mean_diff(decoded[5].to_image(), pictures[5]) < 8.0);
+                CHECK(video_reader(good).encode_options().codec == "libx264");
+            } catch (const std::invalid_argument&) {
+                std::cout << "libx264 is not available in this FFmpeg: skipping the crf test\n";
+            }
+        }
+
+        // errors
+        const std::string bad = (dir / "bad.avi").string();
+        CHECK_THROWS(save_video(std::vector<image>{}, bad), std::invalid_argument);                  // no frame
+        CHECK_THROWS(save_video(pictures, bad, {.fps = 0.0}), std::invalid_argument);
+        CHECK_THROWS(save_video(pictures, bad, {.crf = 99}), std::invalid_argument);
+        CHECK_THROWS(save_video(pictures, bad, {.qscale = 0}), std::invalid_argument);
+        CHECK_THROWS(save_video(pictures, bad, {.width = 32}), std::invalid_argument);               // height missing
+        CHECK_THROWS(save_video(pictures, bad, {.codec = "no_such_codec"}), std::invalid_argument);
+        CHECK_THROWS(save_video(pictures, bad, {.codec = "mpeg4", .pix_fmt = "nonsense"}), std::invalid_argument);
+        CHECK_THROWS(save_video(pictures, (dir / "x.unknown_ext").string()), std::invalid_argument);   // container
+        CHECK_THROWS(save_video(std::vector<image>{image::full(15, 15, 3, 1.0f)}, bad, {.codec = "mpeg4"}),
+                     std::invalid_argument);                                                         // odd size, yuv420p
+        CHECK_THROWS(save_video(std::vector<image>{image(4, 4, 2)}, bad, {.codec = "mpeg4"}), std::invalid_argument);
+        CHECK_THROWS(save_video(pictures, "/nonexistent/dir/out.avi", {.codec = "mpeg4"}), std::runtime_error);
+        CHECK_THROWS(video_writer(bad).close(), std::invalid_argument);                              // nothing written
+
+        std::filesystem::remove_all(dir);
+    }
 
     if (!cognitive::vision::config::has_ffmpeg_cli) {
         std::cout << "ffmpeg command line not available: skipping the decoding test\n";

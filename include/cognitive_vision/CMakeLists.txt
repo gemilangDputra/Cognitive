@@ -47,8 +47,11 @@ add_library(cognitive_vision
     src/image_processing/segmentation/kmeans.cpp
     src/image_processing/segmentation/mask.cpp
     src/image_processing/segmentation/threshold.cpp
+    src/video/io.cpp
     src/video/video_frame.cpp
-    src/video/video_reader.cpp)
+    src/video/video_options.cpp
+    src/video/video_reader.cpp
+    src/video/video_writer.cpp)
 add_library(cognitive::vision ALIAS cognitive_vision)
 
 target_link_libraries(cognitive_vision PUBLIC cognitive::cognitive)

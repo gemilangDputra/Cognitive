@@ -112,7 +112,7 @@ detect git and package manager
 | `COGNITIVE_TRY_INSTALL_<NAME>` / `_ALL` | install with the package manager when not found |
 | `COGNITIVE_FORCE_INSTALL_<NAME>` / `_ALL` | clone and build from source when nothing else worked (large libraries warn first: it can take long) |
 | `COGNITIVE_<NAME>_ROOT` | use the user's own copy: nothing else is searched or installed |
-| `COGNITIVE_DEPENDENCY_DIR` | where installs and builds go (default `library_dependancy/`) |
+| `COGNITIVE_DEPENDENCY_DIR` | where installs and builds go (default `libraries/`) |
 | `COGNITIVE_VISION_DEPENDENCY_DIR` | the same, for the vision module only |
 | `COGNITIVE_PACKAGE_MANAGER` | `auto` (pacman, pkg, apk, apt, dnf, brew in that order), `none`, or one name |
 

@@ -28,7 +28,7 @@ function(cognitive_initialize_options)
     set_property(CACHE COGNITIVE_SANITIZER PROPERTY STRINGS "" address thread undefined)
 
     # Dependency management (see DependencyManager.cmake).
-    set(COGNITIVE_DEPENDENCY_DIR "${PROJECT_SOURCE_DIR}/library_dependancy" CACHE PATH
+    set(COGNITIVE_DEPENDENCY_DIR "${PROJECT_SOURCE_DIR}/libraries" CACHE PATH
         "Where dependencies are installed or built when the library manages them")
     set(COGNITIVE_PACKAGE_MANAGER "auto" CACHE STRING
         "Package manager used by TRY_INSTALL: auto | none | pacman | pkg | apk | apt | dnf | brew")

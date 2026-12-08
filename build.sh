@@ -106,7 +106,7 @@ DEPENDENCY INSTALLATION:
         Example: --dependency-root ffmpeg=/opt/ffmpeg
 
     --dependency-dir <path>
-        Where installs and builds go (default: library_dependancy/).
+        Where installs and builds go (default: libraries/).
 
 DEPENDENCY SELECTION:
     --use-dependency <dependency1,dependency2,...>

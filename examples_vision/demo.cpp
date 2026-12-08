@@ -3,6 +3,7 @@
 // Build with -DCOGNITIVE_USE_VISION=ON and run `cognitive_vision_demo [output_dir]`.
 #include <iostream>
 #include <string>
+#include <vector>
 
 #include <cognitive_vision/image/image.hpp>
 #include <cognitive_vision/image/io.hpp>
@@ -14,6 +15,8 @@
 #include <cognitive_vision/image_processing/filter/blur.hpp>
 #include <cognitive_vision/image_processing/geometry/resize.hpp>
 #include <cognitive_vision/image_processing/geometry/rotate.hpp>
+#include <cognitive_vision/video/io.hpp>
+#include <cognitive_vision/video/video_reader.hpp>
 
 int main(int argc, char** argv) {
     using namespace cognitive::vision;   // image, load / save, to_tensor ...; the operations live in their families
@@ -54,6 +57,14 @@ int main(int argc, char** argv) {
     save_image(turned,  out + "vision_rotated.png");
     save_image(blurred, out + "vision_blurred.png");
     save_image(edges,   out + "vision_edges.png");
+
+    // Video: a square turning around, written as a 2 second clip, then read back with its own options.
+    std::vector<image> turn;
+    for (int angle = 0; angle < 360; angle += 15) turn.push_back(geometry::rotate(picture, angle, /*expand=*/false));
+    video::save_video(turn, out + "vision_turn.avi", {.codec = "mpeg4", .fps = 12.0, .qscale = 3});
+    video::video_options clip = video::read_video_options(out + "vision_turn.avi");   // fps, size, codec of the file
+    std::cout << "clip: " << clip.width << "x" << clip.height << " at " << clip.fps << " fps ("
+              << video::load_video(out + "vision_turn.avi", {.step = 4}).size() << " frames loaded with step 4)\n";
 
     std::cout << "rotated: " << turned.height() << " x " << turned.width() << "\n"
               << "saved 6 images in " << (out.empty() ? "the current directory" : out) << "\n";

@@ -23,7 +23,7 @@
  *   vision::feature::          harris / shi_tomasi corners, hough_lines, hough_segments, hough_circles
  *   vision::segmentation::     threshold, in_range, segment_hsv, apply_mask, kmeans_segment
  *   vision::morphology::       erode, dilate, morphology_open, morphology_close
- *   vision::video::            pixel_format, video_frame, video_reader (FFmpeg)
+ *   vision::video::            pixel_format, video_frame, video_reader, video_writer, load_video / save_video (FFmpeg)
  *
  * Every operation is also a member of `vision::image` (`img.gaussian_blur(5)`), and where the result has
  * the size of the input there is an in-place form (`img.gaussian_blur_inplace(5)`).
@@ -41,6 +41,7 @@
  *
  *   video/                     moving pictures
  *     pixel_format.hpp, video_frame.hpp, video_reader.hpp
+ *     video_options.hpp, video_writer.hpp, load_options.hpp, io.hpp  (encoding, load_video, save_video)
  */
 
 #include <cognitive_vision/module.hpp>
@@ -82,3 +83,7 @@
 #include <cognitive_vision/video/pixel_format.hpp>
 #include <cognitive_vision/video/video_frame.hpp>
 #include <cognitive_vision/video/video_reader.hpp>
+#include <cognitive_vision/video/video_options.hpp>
+#include <cognitive_vision/video/video_writer.hpp>
+#include <cognitive_vision/video/load_options.hpp>
+#include <cognitive_vision/video/io.hpp>

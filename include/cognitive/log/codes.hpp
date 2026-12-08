@@ -131,6 +131,12 @@ namespace cognitive::log {
         radius_range           = 929,
         image_inplace_shape    = 930,
         batch_empty            = 931,
+        video_options_invalid  = 932,
+        video_frames_empty     = 933,
+        video_frame_size       = 934,
+        video_encode_failed    = 935,
+        video_codec_unknown    = 936,
+        video_option_ignored   = 937,
     };
 
     /// Exception thrown for an `error` entry.
@@ -349,6 +355,18 @@ namespace cognitive::log {
              "an in-place operation cannot change the image from {}x{}x{} to {}x{}x{} (height x width x channels)"},
             {batch_empty, error, invalid_argument,
              "the batch is empty: at least one image is needed"},
+            {video_options_invalid, error, invalid_argument,
+             "the video option '{}' is not valid: {}"},
+            {video_frames_empty, error, invalid_argument,
+             "there is no frame to write to '{}': a video needs at least one frame"},
+            {video_frame_size, error, invalid_argument,
+             "frame {} is {}x{} but the video '{}' is {}x{}: every frame must have the same size (or set video_options::width and height to scale them)"},
+            {video_encode_failed, error, runtime_error,
+             "cannot write the video '{}': {}"},
+            {video_codec_unknown, error, invalid_argument,
+             "the encoder '{}' is not available in this FFmpeg build (needed to write '{}')"},
+            {video_option_ignored, warning, none,
+             "the video codec or container '{}' does not use the option '{}', it is ignored"},
         });
     }();
 

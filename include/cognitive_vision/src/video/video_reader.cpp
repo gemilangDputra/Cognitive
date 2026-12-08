@@ -5,19 +5,17 @@ extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libavutil/error.h>
+#include <libavutil/pixdesc.h>
 #include <libswscale/swscale.h>
 }
 
 #include <cognitive/log/report.hpp>
 #include <cognitive_vision/video/video_reader.hpp>
+#include "detail/ffmpeg.hpp"
 
 namespace cognitive::vision::video {
     namespace {
-        std::string ff_error(int code) {
-            char buffer[AV_ERROR_MAX_STRING_SIZE] = {0};
-            av_strerror(code, buffer, sizeof buffer);
-            return buffer;
-        }
+        using detail::ff_error;
     }
 
     struct video_reader::impl {
@@ -33,6 +31,9 @@ namespace cognitive::vision::video {
         double fps = 0.0, duration = 0.0;
         std::int64_t count = 0, produced = 0;
         bool flush_sent = false;
+        AVCodecID codec_id = AV_CODEC_ID_NONE;
+        AVPixelFormat pix_fmt = AV_PIX_FMT_NONE;
+        std::int64_t bit_rate = 0;
 
         ~impl() {
             sws_freeContext(scaler);
@@ -74,8 +75,42 @@ namespace cognitive::vision::video {
             if (format->duration != AV_NOPTS_VALUE) duration = static_cast<double>(format->duration) / AV_TIME_BASE;
             count = s->nb_frames > 0 ? s->nb_frames
                                      : static_cast<std::int64_t>(std::llround(duration * fps));
+            codec_id = s->codecpar->codec_id;
+            pix_fmt = codec->pix_fmt;
+            bit_rate = s->codecpar->bit_rate > 0 ? s->codecpar->bit_rate
+                       : (format->bit_rate > 0 ? format->bit_rate : 0);
             if (width == 0 || height == 0) return "the video has no picture size";
             return {};
+        }
+
+        /// Decodes the next frame of the stream into `frame`; false at the end of the video.
+        bool next_decoded() {
+            for (;;) {
+                const int got = avcodec_receive_frame(codec, frame);
+                if (got == 0) return true;
+                if (got == AVERROR_EOF) return false;
+                if (got != AVERROR(EAGAIN)) {
+                    log::raise<log::code::video_decode_failed>("video_reader::read()", path, ff_error(got));
+                }
+
+                // The decoder wants more input: the next packet of our stream, or the end-of-stream marker.
+                if (flush_sent) return false;
+                const int rc = av_read_frame(format, packet);
+                if (rc < 0) {
+                    avcodec_send_packet(codec, nullptr);
+                    flush_sent = true;
+                    continue;
+                }
+                if (packet->stream_index == stream) {
+                    const int sent = avcodec_send_packet(codec, packet);
+                    av_packet_unref(packet);
+                    if (sent < 0 && sent != AVERROR(EAGAIN)) {
+                        log::raise<log::code::video_decode_failed>("video_reader::read()", path, ff_error(sent));
+                    }
+                } else {
+                    av_packet_unref(packet);
+                }
+            }
         }
 
         video_frame convert() {
@@ -121,37 +156,39 @@ namespace cognitive::vision::video {
 
     std::optional<video_frame> video_reader::read() {
         impl& s = *impl_;
-        for (;;) {
-            const int got = avcodec_receive_frame(s.codec, s.frame);
-            if (got == 0) {
-                video_frame out = s.convert();
-                av_frame_unref(s.frame);
-                return out;
-            }
-            if (got == AVERROR_EOF) return std::nullopt;
-            if (got != AVERROR(EAGAIN)) {
-                log::raise<log::code::video_decode_failed>("video_reader::read()", s.path, ff_error(got));
-            }
-
-            // The decoder wants more input: the next packet of our stream, or the end-of-stream marker.
-            if (s.flush_sent) return std::nullopt;
-            const int rc = av_read_frame(s.format, s.packet);
-            if (rc < 0) {
-                avcodec_send_packet(s.codec, nullptr);
-                s.flush_sent = true;
-                continue;
-            }
-            if (s.packet->stream_index == s.stream) {
-                const int sent = avcodec_send_packet(s.codec, s.packet);
-                av_packet_unref(s.packet);
-                if (sent < 0 && sent != AVERROR(EAGAIN)) {
-                    log::raise<log::code::video_decode_failed>("video_reader::read()", s.path, ff_error(sent));
-                }
-            } else {
-                av_packet_unref(s.packet);
-            }
-        }
+        if (!s.next_decoded()) return std::nullopt;
+        video_frame out = s.convert();
+        av_frame_unref(s.frame);
+        return out;
     }
+
+    bool video_reader::skip() {
+        impl& s = *impl_;
+        if (!s.next_decoded()) return false;
+        av_frame_unref(s.frame);
+        ++s.produced;
+        return true;
+    }
+
+    video_options video_reader::encode_options() const {
+        const impl& s = *impl_;
+        video_options options;
+        options.fps = s.fps > 0.0 ? s.fps : options.fps;
+        options.width = s.width;
+        options.height = s.height;
+        options.bitrate = s.bit_rate;
+        if (const AVCodec* encoder = avcodec_find_encoder(s.codec_id)) options.codec = encoder->name;
+        // Keep the pixel format when it is a plain 8-bit one the encoders take; deeper or exotic formats
+        // would make little sense for the 8-bit frames this module handles.
+        if (const AVPixFmtDescriptor* desc = av_pix_fmt_desc_get(s.pix_fmt)) {
+            const int skip_flags = AV_PIX_FMT_FLAG_RGB | AV_PIX_FMT_FLAG_PAL | AV_PIX_FMT_FLAG_HWACCEL |
+                                   AV_PIX_FMT_FLAG_BITSTREAM;
+            if (desc->comp[0].depth == 8 && (desc->flags & skip_flags) == 0) options.pix_fmt = desc->name;
+        }
+        return options;
+    }
+
+    video_options read_video_options(const std::string& path) { return video_reader(path).encode_options(); }
 
     video_frame read_video_frame(const std::string& path, std::int64_t index) {
         if (index < 0) log::raise<log::code::video_frame_index>("read_video_frame()", index, path, std::int64_t{0});
