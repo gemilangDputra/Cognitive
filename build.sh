@@ -14,6 +14,7 @@
 #   4. Configures the project with CMake into a per-configuration build
 #      directory (build/Release or build/Debug).
 #   5. Builds the project (all targets, or only the ones requested).
+#      With --target none, step 5 is skipped (configure only).
 #
 # Run "./build.sh --help" for the full list of options.
 # ==============================================================================
@@ -41,6 +42,7 @@ DEPENDENCY_ROOT=()   # name=path: a copy of a dependency the user provides
 DEPENDENCY_DIR=""    # where installs and builds go (empty = CMake default)
 USE_DEPENDENCY=()    # dependencies / modules to enable in the build
 TARGETS=()           # specific build targets (empty = build everything)
+CONFIGURE_ONLY=0     # 1 = configure only, skip the build step (--target none)
 
 # Prefixes of the CMake definitions used by Cognitive.
 USE_PREFIX="COGNITIVE_USE"
@@ -48,7 +50,7 @@ TRY_PREFIX="COGNITIVE_TRY_INSTALL"
 FORCE_PREFIX="COGNITIVE_FORCE_INSTALL"
 
 # Whitelists used to validate user input.
-SUPPORTED_USE=(blas lapack eigen onednn vision)
+SUPPORTED_USE=(blas lapack eigen onednn vision learn)
 # Large libraries (blas, lapack, onednn, ffmpeg) can be built from source too, but it takes long.
 SUPPORTED_INSTALL=(all spdlog stb_image eigen blas lapack onednn ffmpeg)
 SUPPORTED_FORCE=(all spdlog stb_image eigen blas lapack onednn ffmpeg)
@@ -111,17 +113,23 @@ DEPENDENCY INSTALLATION:
 DEPENDENCY SELECTION:
     --use-dependency <dependency1,dependency2,...>
         Enable dependencies / modules in the build.
-        Supported: blas, lapack, eigen, onednn, vision
+        Supported: blas, lapack, eigen, onednn, vision, learn
 
         Examples:
             --use-dependency blas,lapack
             --use-dependency blas,eigen,vision
+            --use-dependency learn,vision
 
 BUILD TARGETS:
     --target <target1,target2,...>
         Build only the specified targets.
         Examples: --target test
                   --target test,benchmark
+
+    --target none
+        Configure only: generate the build files but do not build.
+        Must be the only value given to --target.
+        Example: ./build.sh --use-dependency learn,vision --target none
 
 GENERAL OPTIONS:
     --help
@@ -133,13 +141,14 @@ EXAMPLES:
     ./build.sh --try-install blas,eigen
     ./build.sh --force-install spdlog
     ./build.sh --use-dependency blas,lapack --target test
+    ./build.sh --use-dependency learn,vision --target none
 
     ./build.sh \
         --release \
         --generator Ninja \
         --try-install all \
         --force-install spdlog,stb_image \
-        --use-dependency blas,lapack,eigen,onednn,vision \
+        --use-dependency blas,lapack,eigen,onednn,vision,learn \
         --target test,benchmark
 EOF
 }
@@ -214,6 +223,11 @@ while [[ $# -gt 0 ]]; do
         --target)
             require_value "$@"
             IFS=',' read -ra TARGETS <<< "$2"
+            # "--target none" means: configure only, do not build.
+            if [[ ${#TARGETS[@]} -eq 1 && "${TARGETS[0]}" == "none" ]]; then
+                TARGETS=()
+                CONFIGURE_ONLY=1
+            fi
             shift 2
             ;;
 
@@ -313,7 +327,7 @@ if [[ -n "$GENERATOR" ]]; then
 fi
 
 # --use-dependency -> -DCOGNITIVE_USE_<NAME>=ON
-# Enables BLAS, LAPACK, Eigen, oneDNN, or the Vision module in the library.
+# Enables BLAS, LAPACK, Eigen, oneDNN, the Vision module, or the Learn module.
 for dep in "${USE_DEPENDENCY[@]+"${USE_DEPENDENCY[@]}"}"; do
     CMAKE_ARGS+=("-D${USE_PREFIX}_$(to_upper "$dep")=ON")
 done
@@ -351,7 +365,11 @@ echo "==> Generator  : ${GENERATOR:-default}"
 echo "==> Use        : ${USE_DEPENDENCY[*]:-none}"
 echo "==> Try install: ${TRY_INSTALL[*]:-none}"
 echo "==> Force install: ${FORCE_INSTALL[*]:-none}"
-echo "==> Targets    : ${TARGETS[*]:-all}"
+if [[ "$CONFIGURE_ONLY" -eq 1 ]]; then
+    echo "==> Targets    : none (configure only)"
+else
+    echo "==> Targets    : ${TARGETS[*]:-all}"
+fi
 echo
 
 # Generate the build system (configure step).
@@ -360,6 +378,13 @@ cmake "${CMAKE_ARGS[@]}"
 # ==========================================
 # Build
 # ==========================================
+
+# --target none: stop after configure.
+if [[ "$CONFIGURE_ONLY" -eq 1 ]]; then
+    echo
+    echo "==> Configure finished (build skipped): $BUILD_DIR"
+    exit 0
+fi
 
 # Compile using all available cores; build only selected targets if given.
 BUILD_ARGS=(--build "$BUILD_DIR" --config "$BUILD_TYPE" --parallel)

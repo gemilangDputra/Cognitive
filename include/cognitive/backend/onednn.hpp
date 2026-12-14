@@ -83,7 +83,11 @@ namespace cognitive::backend {
                 case unary_alg::exp:    return dnnl::algorithm::eltwise_exp;
                 case unary_alg::log:    return dnnl::algorithm::eltwise_log;
                 case unary_alg::square: return dnnl::algorithm::eltwise_square;
-                default:                return dnnl::algorithm::eltwise_clip_v2;
+                case unary_alg::relu:     return dnnl::algorithm::eltwise_relu;
+                case unary_alg::tanh:     return dnnl::algorithm::eltwise_tanh;
+                case unary_alg::logistic: return dnnl::algorithm::eltwise_logistic;
+                case unary_alg::gelu_erf: return dnnl::algorithm::eltwise_gelu_erf;
+                default:                  return dnnl::algorithm::eltwise_clip_v2;
             }
         }
 
@@ -192,6 +196,35 @@ namespace cognitive::backend {
             dnnl::memory bm(b_md, engine(), const_cast<float*>(b));
             dnnl::memory dm(d_md, engine(), out);
             prim.execute(stream(), {{DNNL_ARG_SRC_0, am}, {DNNL_ARG_SRC_1, bm}, {DNNL_ARG_DST, dm}});
+            stream().wait();
+            return true;
+        } catch (const dnnl::error&) {
+            return false;
+        } catch (const std::bad_alloc&) {
+            return false;
+        }
+    }
+
+    /// `out = softmax(in)` along `axis` of a packed row-major float array of shape `shape` (stable form).
+    inline bool softmax(const float* in, float* out, const shape_t& shape, std::size_t axis) noexcept {
+        using namespace detail_onednn;
+        if (shape.empty() || axis >= shape.size() || shape.size() > DNNL_MAX_NDIMS) return false;
+        try {
+            dims d;
+            d.reserve(shape.size());
+            for (std::size_t s : shape) d.push_back(static_cast<std::int64_t>(s));
+            const dnnl::memory::desc md(d, dnnl::memory::data_type::f32, packed_strides(d));
+            std::string key = "softmax:";
+            for (std::int64_t v : d) append(key, v);
+            append(key, static_cast<std::int64_t>(axis));
+            auto& prim = cached<dnnl::softmax_forward>(key, [&] {
+                return dnnl::softmax_forward(dnnl::softmax_forward::primitive_desc(
+                    engine(), dnnl::prop_kind::forward_inference, dnnl::algorithm::softmax_accurate, md, md,
+                    static_cast<int>(axis)));
+            });
+            dnnl::memory sm(md, engine(), const_cast<float*>(in));
+            dnnl::memory dm(md, engine(), out);
+            prim.execute(stream(), {{DNNL_ARG_SRC, sm}, {DNNL_ARG_DST, dm}});
             stream().wait();
             return true;
         } catch (const dnnl::error&) {

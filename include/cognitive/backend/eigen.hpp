@@ -29,7 +29,7 @@
  *   unary<K>(in, out, n, op)
  *       abs, square, sqrt, exp, log, floor, ceil, round (half to even), sign,
  *       sin, cos, tan, asin, acos, atan, sinh, cosh, tanh, asinh, acosh, atanh,
- *       rsqrt, reciprocal, sigmoid, log2, log10,
+ *       rsqrt, reciprocal, sigmoid, log2, log10, relu,
  *       clamp / clamp_min / clamp_max (the bounds are `op.lo` / `op.hi`).
  *       There is no kernel for `trunc`, `cbrt` and `exp2` (Eigen 3.4 has none), see `eigen_supported`.
  *   eigen_matmul(plan, a, b, out)
@@ -107,6 +107,7 @@ namespace cognitive::backend {
         else if constexpr (K == eigen_unary::sigmoid) o = x.logistic();
         else if constexpr (K == eigen_unary::log2) o = x.log2();
         else if constexpr (K == eigen_unary::log10) o = x.log10();
+        else if constexpr (K == eigen_unary::relu)      o = (x != x).select(x, x.max(T{}));
         else if constexpr (K == eigen_unary::clamp)     o = (x != x).select(x, x.max(op.lo).min(op.hi));
         else if constexpr (K == eigen_unary::clamp_min) o = (x != x).select(x, x.max(op.lo));
         else if constexpr (K == eigen_unary::clamp_max) o = (x != x).select(x, x.min(op.hi));

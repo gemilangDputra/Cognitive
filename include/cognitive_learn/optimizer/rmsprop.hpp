@@ -1,0 +1,93 @@
+#pragma once
+
+/**
+ * @file optimizer/rmsprop.hpp
+ * @brief RMSprop: per-element step sizes from a moving average of squared gradients.
+ *
+ *     cognitive::learn::optimizer::rmsprop_config<float> cfg{0.001f, 0.99f, 1e-8f};
+ *     cognitive::learn::optimizer::rmsprop<float> opt(cfg);
+ *     opt.add_param(w);
+ *     // per batch: forward, backward, then
+ *     opt.step();
+ *     opt.zero_grad();
+ *
+ * Per element, with g the gradient and s the running average of g^2:
+ *     s <- alpha * s + (1 - alpha) * g^2
+ *     p <- p - lr * g / (sqrt(s) + eps)
+ */
+
+#include <cstddef>
+#include <vector>
+
+#include <cognitive/tensor/tensor.hpp>
+#include <cognitive_learn/optimizer/optimizer_base.hpp>
+
+namespace cognitive::learn::optimizer {
+    /**
+     * @brief Hyperparameters of `rmsprop`.
+     * @tparam T element type of the parameters.
+     */
+    template<typename T>
+    struct rmsprop_config {
+        /// Step size `lr`.
+        T learning_rate = T{0.01};
+        /// Decay `alpha` of the squared-gradient average, in `[0, 1)`.
+        T alpha = T{0.99};
+        /// Small constant added to `sqrt(s)` so the division never hits zero.
+        T eps = T{1e-8};
+    };
+
+    /**
+     * @brief RMSprop optimizer over a set of parameter tensors.
+     * @tparam T element type of the parameters.
+     */
+    template<typename T>
+    class rmsprop : public optimizer_base<rmsprop<T>, T, rmsprop_config<T>> {
+        using base = optimizer_base<rmsprop<T>, T, rmsprop_config<T>>;
+
+        public:
+        using base::base;
+
+        /**
+         * @brief Registers a parameter and allocates its zero squared-gradient average.
+         * @param param parameter tensor, usually one with `requires_grad`.
+         */
+        void add_param(tensor<T>& param) {
+            base::add_param(param);
+            square_avg_.push_back(tensor<T>::zeros(param.shape()));
+        }
+
+        /**
+         * @brief One update of every registered parameter that has a gradient.
+         *
+         * Updates are written in place, with autograd switched off for the duration.
+         */
+        void step() {
+            typename base::no_grad_guard guard;
+
+            const T lr = this->config_.learning_rate;
+            const T alpha = this->config_.alpha;
+            const T eps = this->config_.eps;
+
+            for (std::size_t k = 0; k < this->params_.size(); ++k) {
+                tensor<T>& p = *this->params_[k];
+                if (!p.grad()) continue;
+                const tensor<T> g = *p.grad();
+                tensor<T>& s = square_avg_[k];
+
+                // s = alpha * s + (1 - alpha) * g^2
+                s *= alpha;
+                s += (g * g) * (T{1} - alpha);
+
+                // p = p - lr * g / (sqrt(s) + eps)
+                tensor<T> denom = s.sqrt();
+                denom += eps;
+                p -= (g / denom) * lr;
+            }
+        }
+
+        private:
+        /// Moving average of g^2 per parameter, same index as `params_`.
+        std::vector<tensor<T>> square_avg_;
+    };
+}

@@ -23,6 +23,10 @@ function(cognitive_initialize_options)
     option(COGNITIVE_BUILD_VISION_TESTS    "Build the vision test suite (needs COGNITIVE_USE_VISION)" ${COGNITIVE_IS_TOP_LEVEL})
     option(COGNITIVE_BUILD_VISION_EXAMPLES "Build the vision examples (needs COGNITIVE_USE_VISION)"   ${COGNITIVE_IS_TOP_LEVEL})
 
+    # Learn has its own tests (tests_learn/), kept apart from the core ones. They are built only
+    # when COGNITIVE_USE_LEARN is ON.
+    option(COGNITIVE_BUILD_LEARN_TESTS "Build the learn test suite (needs COGNITIVE_USE_LEARN)" ${COGNITIVE_IS_TOP_LEVEL})
+
     set(COGNITIVE_SANITIZER "" CACHE STRING
         "Sanitizer for tests/examples: address | thread | undefined (empty = none)")
     set_property(CACHE COGNITIVE_SANITIZER PROPERTY STRINGS "" address thread undefined)

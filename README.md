@@ -164,6 +164,7 @@ Video reading and writing (`save_video`, `load_video`, `video_writer`) needs FFm
 | `COGNITIVE_BUILD_PLAYGROUND` | `ON` top-level | Build the developer Playground |
 | `COGNITIVE_BUILD_VISION_TESTS` | `ON` top-level | Build the vision tests (`tests_vision/`, separate from `tests/`); only when `COGNITIVE_USE_VISION` is ON |
 | `COGNITIVE_BUILD_VISION_EXAMPLES` | `ON` top-level | Build the vision examples (`examples_vision/`, separate from `examples/`); only when `COGNITIVE_USE_VISION` is ON |
+| `COGNITIVE_BUILD_LEARN_TESTS` | `ON` top-level | Build the learn tests (`tests_learn/`, separate from `tests/`); only when `COGNITIVE_USE_LEARN` is ON |
 | `COGNITIVE_SANITIZER` | none | Enable the `address`, `undefined`, or `thread` sanitizer |
 | `COGNITIVE_VERBOSE` | `ON` top-level | Print informational configure messages |
 

@@ -24,6 +24,7 @@
 #cmakedefine01 COGNITIVE_HAS_EIGEN
 #cmakedefine01 COGNITIVE_HAS_ONEDNN
 #cmakedefine01 COGNITIVE_HAS_VISION
+#cmakedefine01 COGNITIVE_HAS_LEARN
 
 namespace cognitive::config {
     inline constexpr bool has_blas   = COGNITIVE_HAS_BLAS   != 0;

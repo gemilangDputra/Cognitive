@@ -16,9 +16,10 @@
  *     cognitive::rsqrt<backend::eigen>(x)                 a named backend (strict)
  *
  * `rsqrt` is `1 / sqrt(x)`, `reciprocal` is `1 / x`, `sigmoid` is `1 / (1 + exp(-x))` (computed so that large
- * |x| does not overflow). Same element-type rule as `sqrt`. Eigen (float / double, large tensors under
- * `automatic`) runs all of them except `cbrt` and `exp2`, which it has no kernel for: they run on the generic
- * loop, and the explicit `<backend::eigen>` form reports an error. The in-place forms are defined in
+ * |x| does not overflow). Same element-type rule as `sqrt`. `sigmoid` is also the activation of the same name
+ * (see cognitive_learn/activation.hpp). oneDNN runs `sigmoid` (eltwise logistic) on large packed `float` tensors. Eigen
+ * (float / double, large tensors under `automatic`) runs all of them except `cbrt` and `exp2`, which it has no
+ * kernel for: they run on the generic loop, and the explicit `<backend::eigen>` form reports an error. The in-place forms are defined in
  * ops/inplace_math.hpp.
  */
 
@@ -59,6 +60,7 @@ namespace cognitive::functor {
     };
     struct sigmoid {
         static constexpr backend::eigen_unary eigen_op = backend::eigen_unary::sigmoid;
+        static constexpr backend::unary_alg alg = backend::unary_alg::logistic;
         template<class T> T operator()(const T& x) const {
             return detail_extra::apply(x, [](const auto& v) {
                 using F = std::remove_cvref_t<decltype(v)>;

@@ -208,4 +208,6 @@ set(COGNITIVE_LOG_MESSAGES
     "DEVELOP|007|Vision tests enabled."
     "DEVELOP|008|Vision examples enabled."
     "DEVELOP|009|{option} is ON but the vision module is off, so it is skipped. Configure with -DCOGNITIVE_USE_VISION=ON."
+    "DEVELOP|010|Learn tests enabled."
+    "DEVELOP|011|{option} is ON but the learn module is off, so it is skipped. Configure with -DCOGNITIVE_USE_LEARN=ON."
 )

@@ -1,6 +1,6 @@
 # ==============================================================================
 # @file DevelopmentManager.cmake
-# @brief Tests, examples (core and vision), the playground, warning and sanitizer flags.
+# @brief Tests, examples (core, vision and learn), the playground, warning and sanitizer flags.
 #        Everything here builds on the cognitive target.
 # ==============================================================================
 
@@ -25,8 +25,16 @@ function(cognitive_setup_development)
         endforeach()
     endif()
 
+    # The learn tests need the learn module; with it off they are skipped.
+    set(_learn_tests OFF)
+    if(COGNITIVE_USE_LEARN)
+        set(_learn_tests ${COGNITIVE_BUILD_LEARN_TESTS})
+    elseif(COGNITIVE_BUILD_LEARN_TESTS AND NOT COGNITIVE_IS_TOP_LEVEL)
+        cognitive_log(WARNING DEVELOP 011 "option=COGNITIVE_BUILD_LEARN_TESTS")
+    endif()
+
     if(NOT (COGNITIVE_BUILD_TESTS OR COGNITIVE_BUILD_EXAMPLES OR COGNITIVE_BUILD_PLAYGROUND
-            OR _vision_tests OR _vision_examples))
+            OR _vision_tests OR _vision_examples OR _learn_tests))
         return()
     endif()
 
@@ -48,6 +56,10 @@ function(cognitive_setup_development)
     if(_vision_tests)
         cognitive_log(INFO DEVELOP 007)
         add_subdirectory(tests_vision)
+    endif()
+    if(_learn_tests)
+        cognitive_log(INFO DEVELOP 010)
+        add_subdirectory(tests_learn)
     endif()
     if(COGNITIVE_BUILD_PLAYGROUND)
         cognitive_log(INFO DEVELOP 006)

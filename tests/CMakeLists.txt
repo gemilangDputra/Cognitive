@@ -28,10 +28,10 @@ foreach(name IN LISTS COGNITIVE_TESTS)
 endforeach()
 
 # Every public header, source and generated, compiles on its own and twice in a row.
-# The headers of include/cognitive_vision/ belong to the optional cognitive_vision module and
-# are checked by its own tests (they refuse to compile when the module is not enabled).
+# The headers of include/cognitive_vision/ and include/cognitive_learn/ belong to optional modules
+# and are checked by their own tests (they refuse to compile when the module is not enabled).
 cognitive_add_header_check(cognitive_header_check
-    EXCLUDE "^cognitive_vision/"
+    EXCLUDE "^cognitive_(vision|learn)/"
     INCLUDE_DIRS
         "${PROJECT_SOURCE_DIR}/include"
         "${PROJECT_BINARY_DIR}/generated"
