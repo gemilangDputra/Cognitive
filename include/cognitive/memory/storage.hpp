@@ -1,7 +1,9 @@
 #pragma once
 
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -27,6 +29,12 @@
  *  - Many readers may hold the lock at once; a writer holds it exclusively.
  *  - An access object also keeps the storage alive, so the buffer can never be
  *    freed while a thread is still using it.
+ *
+ * Version counter
+ * ---------------
+ *  `version()` grows by one every time write access is requested. Autograd records the version of the tensors a
+ *  backward function will read and compares it when the backward runs: an in-place change in between is then an
+ *  error instead of a silently wrong gradient (see autograd/node.hpp).
  *
  * Rules (the lock is NOT recursive):
  *  - Never request write access while the same thread holds any access to the
@@ -188,12 +196,16 @@ namespace cognitive::memory {
             return read_access<T>(std::move(owner), std::move(lock));
         }
 
-        /// Blocks until exclusive access is available.
+        /// Blocks until exclusive access is available. Counts as one modification (see `version()`).
         write_access<T> request_write() {
             auto owner = this->shared_from_this();
             std::unique_lock<std::shared_mutex> lock(mutex_);
+            version_.fetch_add(1, std::memory_order_relaxed);
             return write_access<T>(std::move(owner), std::move(lock));
         }
+
+        /// Number of write accesses granted so far: it changes whenever the elements may have changed.
+        std::uint64_t version() const noexcept { return version_.load(std::memory_order_relaxed); }
 
     private:
         friend class read_access<T>;
@@ -207,6 +219,7 @@ namespace cognitive::memory {
         std::size_t size_;
         std::size_t alignment_;
         std::shared_mutex mutex_;
+        std::atomic<std::uint64_t> version_{0};
     };
 
     /**

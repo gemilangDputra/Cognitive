@@ -47,29 +47,31 @@ namespace cognitive::functor {
 }
 
 namespace cognitive {
-    /// The free function and the member of one operation; the trailing lambda is the slope `(x, y) -> dy/dx`.
-#define COGNITIVE_TRIG(NAME, LABEL, ...)                                                                          \
+    /// The free function and the member of one operation; `SAVES` says which of `x` / `y` the slope reads (`input`, `output`, `both`, `none`: autograd checks
+    /// those for in-place changes), the trailing lambda is the slope `(x, y) -> dy/dx`.
+#define COGNITIVE_TRIG(NAME, LABEL, SAVES, ...)                                                                          \
     template<backend::selector B = backend::automatic, typename T> requires properties::can_float_math<T>       \
     tensor<T> NAME(const tensor<T>& a) {                                                                         \
-        return detail::math_unary<B>(a, functor::NAME{}, #NAME "()", LABEL, __VA_ARGS__);                        \
+        return detail::math_unary<B>(a, functor::NAME{}, #NAME "()", LABEL,                                     \
+                                     autograd::saved_values::SAVES, __VA_ARGS__);                        \
     }                                                                                                            \
     template<typename T> tensor<T> tensor<T>::NAME() const requires properties::can_float_math<T> {              \
         return cognitive::NAME(*this);                                                                           \
     }
 
-    COGNITIVE_TRIG(sin,  "Sin",  [](const T& x, const T&) { return functor::cos{}(x); })
-    COGNITIVE_TRIG(cos,  "Cos",  [](const T& x, const T&) { return static_cast<T>(-functor::sin{}(x)); })
-    COGNITIVE_TRIG(tan,  "Tan",  [](const T&, const T& y) { return static_cast<T>(T{1} + y * y); })
-    COGNITIVE_TRIG(asin, "Asin", [](const T& x, const T&) { return static_cast<T>(T{1} / functor::sqrt{}(static_cast<T>(T{1} - x * x))); })
-    COGNITIVE_TRIG(acos, "Acos", [](const T& x, const T&) { return static_cast<T>(-(T{1} / functor::sqrt{}(static_cast<T>(T{1} - x * x)))); })
-    COGNITIVE_TRIG(atan, "Atan", [](const T& x, const T&) { return static_cast<T>(T{1} / (T{1} + x * x)); })
-    COGNITIVE_TRIG(sinh, "Sinh", [](const T& x, const T&) { return functor::cosh{}(x); })
-    COGNITIVE_TRIG(cosh, "Cosh", [](const T& x, const T&) { return functor::sinh{}(x); })
-    COGNITIVE_TRIG(tanh, "Tanh", [](const T&, const T& y) { return static_cast<T>(T{1} - y * y); })
-    COGNITIVE_TRIG(asinh, "Asinh", [](const T& x, const T&) { return static_cast<T>(T{1} / functor::sqrt{}(static_cast<T>(x * x + T{1}))); })
-    COGNITIVE_TRIG(acosh, "Acosh", [](const T& x, const T&) {
+    COGNITIVE_TRIG(sin, "Sin", input,  [](const T& x, const T&) { return functor::cos{}(x); })
+    COGNITIVE_TRIG(cos, "Cos", input,  [](const T& x, const T&) { return static_cast<T>(-functor::sin{}(x)); })
+    COGNITIVE_TRIG(tan, "Tan", output,  [](const T&, const T& y) { return static_cast<T>(T{1} + y * y); })
+    COGNITIVE_TRIG(asin, "Asin", input, [](const T& x, const T&) { return static_cast<T>(T{1} / functor::sqrt{}(static_cast<T>(T{1} - x * x))); })
+    COGNITIVE_TRIG(acos, "Acos", input, [](const T& x, const T&) { return static_cast<T>(-(T{1} / functor::sqrt{}(static_cast<T>(T{1} - x * x)))); })
+    COGNITIVE_TRIG(atan, "Atan", input, [](const T& x, const T&) { return static_cast<T>(T{1} / (T{1} + x * x)); })
+    COGNITIVE_TRIG(sinh, "Sinh", input, [](const T& x, const T&) { return functor::cosh{}(x); })
+    COGNITIVE_TRIG(cosh, "Cosh", input, [](const T& x, const T&) { return functor::sinh{}(x); })
+    COGNITIVE_TRIG(tanh, "Tanh", output, [](const T&, const T& y) { return static_cast<T>(T{1} - y * y); })
+    COGNITIVE_TRIG(asinh, "Asinh", input, [](const T& x, const T&) { return static_cast<T>(T{1} / functor::sqrt{}(static_cast<T>(x * x + T{1}))); })
+    COGNITIVE_TRIG(acosh, "Acosh", input, [](const T& x, const T&) {
         return static_cast<T>(T{1} / (functor::sqrt{}(static_cast<T>(x - T{1})) * functor::sqrt{}(static_cast<T>(x + T{1}))));
     })
-    COGNITIVE_TRIG(atanh, "Atanh", [](const T& x, const T&) { return static_cast<T>(T{1} / (T{1} - x * x)); })
+    COGNITIVE_TRIG(atanh, "Atanh", input, [](const T& x, const T&) { return static_cast<T>(T{1} / (T{1} - x * x)); })
 #undef COGNITIVE_TRIG
 }

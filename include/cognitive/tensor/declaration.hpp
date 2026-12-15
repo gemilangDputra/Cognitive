@@ -15,6 +15,7 @@
 #include <cognitive/backend/tags.hpp>
 #include <cognitive/core/definition.hpp>
 #include <cognitive/core/geometry.hpp>
+#include <cognitive/core/scalar.hpp>
 #include <cognitive/core/layout.hpp>
 #include <cognitive/core/slice.hpp>
 #include <cognitive/detail/nested_list.hpp>
@@ -194,6 +195,9 @@ namespace cognitive {
         bool is_read_only() const noexcept { return read_only_; }
         /// Identity of the shared storage (for comparisons only).
         const void* storage_id() const noexcept { return data_.get(); }
+        /// Counts the write accesses to the storage this handle (and every view of it) uses; 0 without storage.
+        /// Autograd compares it to catch in-place changes to tensors a backward pass still needs.
+        std::uint64_t version() const noexcept { return data_ ? data_->version() : 0; }
         bool shares_storage_with(const tensor& other) const noexcept {
             return data_ && data_ == other.data_;
         }
@@ -360,23 +364,23 @@ namespace cognitive {
         // ---- in-place arithmetic (ops/inplace.hpp) -------------------------
         // The right side is broadcast to this tensor's shape (it must not
         // grow it); writing to a tensor that requires grad is reported as a
-        // warning, like `fill`. Scalars are converted to `T`.
+        // warning, like `fill`. Scalars are converted to `T` only when the value survives (core/scalar.hpp).
         tensor& operator+=(const tensor& rhs) requires properties::can_add<T>;
         tensor& operator-=(const tensor& rhs) requires properties::can_sub<T>;
         tensor& operator*=(const tensor& rhs) requires properties::can_mul<T>;
         tensor& operator/=(const tensor& rhs) requires properties::can_div<T>;
         template<class S>
             requires (!properties::tensor_like<S> && std::convertible_to<S, T> && properties::can_add<T>)
-        tensor& operator+=(const S& s) { return *this += full({}, static_cast<T>(s)); }
+        tensor& operator+=(const S& s) { return *this += full({}, detail::scalar_to<T>(s, "operator+=")); }
         template<class S>
             requires (!properties::tensor_like<S> && std::convertible_to<S, T> && properties::can_sub<T>)
-        tensor& operator-=(const S& s) { return *this -= full({}, static_cast<T>(s)); }
+        tensor& operator-=(const S& s) { return *this -= full({}, detail::scalar_to<T>(s, "operator-=")); }
         template<class S>
             requires (!properties::tensor_like<S> && std::convertible_to<S, T> && properties::can_mul<T>)
-        tensor& operator*=(const S& s) { return *this *= full({}, static_cast<T>(s)); }
+        tensor& operator*=(const S& s) { return *this *= full({}, detail::scalar_to<T>(s, "operator*=")); }
         template<class S>
             requires (!properties::tensor_like<S> && std::convertible_to<S, T> && properties::can_div<T>)
-        tensor& operator/=(const S& s) { return *this /= full({}, static_cast<T>(s)); }
+        tensor& operator/=(const S& s) { return *this /= full({}, detail::scalar_to<T>(s, "operator/=")); }
 
         // ---- in-place manipulation (tensor/inplace_views.hpp) -------------
         // Like PyTorch's trailing underscore: the handle itself becomes the view
@@ -446,16 +450,16 @@ namespace cognitive {
         tensor minimum(const tensor& other) const requires properties::can_order<T>;
         template<class S>
             requires (!properties::tensor_like<S> && std::convertible_to<S, T> && properties::can_order<T>)
-        tensor maximum(const S& s) const { return maximum(full({}, static_cast<T>(s))); }
+        tensor maximum(const S& s) const { return maximum(full({}, detail::scalar_to<T>(s, "maximum()"))); }
         template<class S>
             requires (!properties::tensor_like<S> && std::convertible_to<S, T> && properties::can_order<T>)
-        tensor minimum(const S& s) const { return minimum(full({}, static_cast<T>(s))); }
+        tensor minimum(const S& s) const { return minimum(full({}, detail::scalar_to<T>(s, "minimum()"))); }
         /// `x ^ e` element-wise (broadcast), `e` a tensor or a number; gradient flows to both. Eigen
         /// accelerates float / double: `cognitive::pow<backend::eigen>(x, e)` (ops/power.hpp).
         tensor pow(const tensor& exponent) const requires properties::can_float_math<T>;
         template<class S>
             requires (!properties::tensor_like<S> && std::convertible_to<S, T> && properties::can_float_math<T>)
-        tensor pow(const S& exponent) const { return pow(full({}, static_cast<T>(exponent))); }
+        tensor pow(const S& exponent) const { return pow(full({}, detail::scalar_to<T>(exponent, "pow()"))); }
 
         // ---- in-place element-wise math (ops/inplace_math.hpp) -------------
         // Write through every handle on the storage (like `+=`): a tensor that requires
@@ -497,15 +501,15 @@ namespace cognitive {
         tensor& minimum_(const tensor& other) requires properties::can_order<T>;
         template<class S>
             requires (!properties::tensor_like<S> && std::convertible_to<S, T> && properties::can_order<T>)
-        tensor& maximum_(const S& s) { return maximum_(full({}, static_cast<T>(s))); }
+        tensor& maximum_(const S& s) { return maximum_(full({}, detail::scalar_to<T>(s, "maximum_()"))); }
         template<class S>
             requires (!properties::tensor_like<S> && std::convertible_to<S, T> && properties::can_order<T>)
-        tensor& minimum_(const S& s) { return minimum_(full({}, static_cast<T>(s))); }
+        tensor& minimum_(const S& s) { return minimum_(full({}, detail::scalar_to<T>(s, "minimum_()"))); }
         /// `x = x ^ e` in place, `e` a tensor (broadcast to `x`) or a number; nothing is recorded for autograd.
         tensor& pow_(const tensor& exponent) requires properties::can_float_math<T>;
         template<class S>
             requires (!properties::tensor_like<S> && std::convertible_to<S, T> && properties::can_float_math<T>)
-        tensor& pow_(const S& exponent) { return pow_(full({}, static_cast<T>(exponent))); }
+        tensor& pow_(const S& exponent) { return pow_(full({}, detail::scalar_to<T>(exponent, "pow_()"))); }
 
     private:
         friend struct autograd::access;

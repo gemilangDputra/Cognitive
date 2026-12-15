@@ -41,7 +41,7 @@ namespace cognitive::detail {
 
         if constexpr (autograd::differentiable<T>) {
             if (autograd::needs_graph(a)) {
-                autograd::record(out, "Clamp", std::array{&a}, [a, lo, hi](const tensor<T>& g) {
+                autograd::record(out, "Clamp", std::array{&a}, {&a}, [a, lo, hi](const tensor<T>& g) {
                     const auto inside = [&](const T& x, const T&) {
                         bool in = true;
                         if constexpr (HasLo) in = in && !(x < lo);

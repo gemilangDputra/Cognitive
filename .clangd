@@ -1,2 +1,4 @@
 CompileFlags:
   CompilationDatabase: build/Release
+  Add:
+    - -std=c++23

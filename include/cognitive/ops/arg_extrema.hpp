@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <string_view>
 
+#include <cognitive/ops/extreme_order.hpp>
 #include <cognitive/ops/reduce_dim.hpp>
 #include <cognitive/shape/validate.hpp>
 #include <cognitive/tensor/core.hpp>
@@ -12,8 +13,8 @@
  * @file arg_extrema.hpp
  * @brief argmax() / argmin(), over everything or along one dimension.
  *
- * Only `T < T` is needed, the same rule as `max` / `min`: the first of equal elements wins and a NaN is
- * never "better" than anything. The result is a `tensor<std::int64_t>` and carries no gradient. Without a
+ * Only `T < T` is needed, the same rule as `max` / `min`: the first of equal elements wins, and a NaN beats
+ * every number: if there is one, the result is the index of the first NaN (ops/extreme_order.hpp). The result is a `tensor<std::int64_t>` and carries no gradient. Without a
  * `dim` the index counts into the flattened tensor in row-major order, whatever its strides.
  */
 
@@ -28,7 +29,7 @@ namespace cognitive::detail {
         for_each_offset(t.shape(),
                         [&](std::size_t i) {
                             if (first) { best_at = i; first = false; }
-                            else if (better(p[i], p[best_at])) { best_at = i; best_index = index; }
+                            else if (extreme_replaces(p[i], p[best_at], better)) { best_at = i; best_index = index; }
                             ++index;
                         },
                         operand{&t.stride(), t.offset()});
@@ -45,7 +46,7 @@ namespace cognitive::detail {
         return reduce_dim<std::int64_t>(t, d, keepdim, [&](const T* p, std::size_t step, std::size_t n) {
             std::size_t best = 0;
             for (std::size_t k = 1; k < n; ++k) {
-                if (better(p[k * step], p[best * step])) best = k;
+                if (extreme_replaces(p[k * step], p[best * step], better)) best = k;
             }
             return static_cast<std::int64_t>(best);
         });

@@ -41,7 +41,7 @@ namespace cognitive::learn::activation {
     /// (eltwise tanh) and Eigen run it on large packed tensors under `automatic`.
     template<backend::selector B = backend::automatic, typename T> requires properties::can_float_math<T>
     tensor<T> tanh(const tensor<T>& a) {
-        return cognitive::detail::math_unary<B>(a, detail::tanh{}, "tanh()", "Tanh",
+        return cognitive::detail::math_unary<B>(a, detail::tanh{}, "tanh()", "Tanh", autograd::saved_values::output,
                                                 [](const T&, const T& y) { return static_cast<T>(T{1} - y * y); });
     }
 }

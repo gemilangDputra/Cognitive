@@ -8,6 +8,7 @@
 #include <type_traits>
 
 #include <cognitive/autograd/record.hpp>
+#include <cognitive/core/scalar.hpp>
 #include <cognitive/backend/dispatch.hpp>
 #include <cognitive/backend/selection.hpp>
 #include <cognitive/backend/tags.hpp>
@@ -101,7 +102,7 @@ namespace cognitive::detail {
         tensor<T> out = power_apply<B>(a, b, where);
         if constexpr (autograd::differentiable<T>) {
             if (autograd::needs_graph(a, b)) {
-                autograd::record(out, "Pow", std::array{&a, &b},
+                autograd::record(out, "Pow", std::array{&a, &b}, {&a, &b},
                     [a, b, na = a.requires_grad(), nb = b.requires_grad()](const tensor<T>& g) {
                         autograd::grad_list<T> r(2);
                         if (na) r[0] = sum_to(g * broadcast_map<T>(a, b, power_dx{}, "backward()"), a.shape());
@@ -122,14 +123,14 @@ namespace cognitive {
     template<backend::selector B = backend::automatic, typename T, typename S>
         requires (!properties::tensor_like<S> && std::convertible_to<S, T> && properties::can_float_math<T>)
     tensor<T> pow(const tensor<T>& a, const S& exponent) {
-        return pow<B>(a, tensor<T>::full({}, static_cast<T>(exponent)));
+        return pow<B>(a, tensor<T>::full({}, detail::scalar_to<T>(exponent, "pow()")));
     }
 
     /// `number ^ x`.
     template<backend::selector B = backend::automatic, typename T, typename S>
         requires (!properties::tensor_like<S> && std::convertible_to<S, T> && properties::can_float_math<T>)
     tensor<T> pow(const S& base, const tensor<T>& exponent) {
-        return pow<B>(tensor<T>::full({}, static_cast<T>(base)), exponent);
+        return pow<B>(tensor<T>::full({}, detail::scalar_to<T>(base, "pow()")), exponent);
     }
 
     template<typename T>

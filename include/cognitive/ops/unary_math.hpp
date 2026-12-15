@@ -37,10 +37,11 @@ namespace cognitive::functor {
     struct abs {
         static constexpr backend::eigen_unary eigen_op = backend::eigen_unary::abs;
         static constexpr backend::unary_alg alg = backend::unary_alg::abs;
+        static constexpr bool checks_integers = true;
         template<class T> T operator()(const T& x) const {
             if constexpr (std::is_floating_point_v<T>) return static_cast<T>(std::fabs(x));
             else if constexpr (std::is_unsigned_v<T>) return x;
-            else return x < T{} ? static_cast<T>(-x) : x;
+            else return x < T{} ? checked::neg(x, "abs()") : x;   // abs(INT_MIN) is an overflow error
         }
     };
     struct sign {
@@ -54,7 +55,8 @@ namespace cognitive::functor {
     struct square {
         static constexpr backend::eigen_unary eigen_op = backend::eigen_unary::square;
         static constexpr backend::unary_alg alg = backend::unary_alg::square;
-        template<class T> T operator()(const T& x) const { return static_cast<T>(x * x); }
+        static constexpr bool checks_integers = true;
+        template<class T> T operator()(const T& x) const { return checked::mul(x, x, "square()"); }
     };
 
 #define COGNITIVE_FLOAT_FUNCTOR(NAME, STD_FN, ALG)                                                 \
@@ -80,14 +82,19 @@ namespace cognitive::detail {
     /**
      * @brief `out = fwd(a)` on backend `B`, recorded for autograd.
      *
-     * `slope(x, y)` is the derivative at input `x` with output `y`, element by element.
+     * `slope(x, y)` is the derivative at input `x` with output `y`, element by element. `saved` says which of
+     * the two it reads, so only those are checked for in-place changes before the backward runs.
      */
     template<backend::selector B, typename T, typename Fwd, typename Slope>
-    tensor<T> math_unary(const tensor<T>& a, Fwd fwd, std::string_view where, const char* name, Slope slope) {
+    tensor<T> math_unary(const tensor<T>& a, Fwd fwd, std::string_view where, const char* name,
+                         autograd::saved_values saved, Slope slope) {
         tensor<T> out = unary_apply<B>(a, fwd, functor::unary_alg_of<Fwd>(), where);
         if constexpr (autograd::differentiable<T>) {
             if (autograd::needs_graph(a)) {
-                autograd::record(out, name, std::array{&a}, [a, y = out.detach(), slope](const tensor<T>& g) {
+                const bool read_x = saved == autograd::saved_values::input || saved == autograd::saved_values::both;
+                const bool read_y = saved == autograd::saved_values::output || saved == autograd::saved_values::both;
+                autograd::record(out, name, std::array{&a}, {read_x ? &a : nullptr, read_y ? &out : nullptr},
+                                 [a, y = out.detach(), slope](const tensor<T>& g) {
                     autograd::grad_list<T> r;
                     r.emplace_back(g * broadcast_map<T>(a, y, slope, "backward()"));
                     return r;
@@ -101,57 +108,57 @@ namespace cognitive::detail {
 namespace cognitive {
     template<backend::selector B = backend::automatic, typename T> requires properties::can_abs<T>
     tensor<T> abs(const tensor<T>& a) {
-        return detail::math_unary<B>(a, functor::abs{}, "abs()", "Abs", [](const T& x, const T&) {
+        return detail::math_unary<B>(a, functor::abs{}, "abs()", "Abs", autograd::saved_values::input, [](const T& x, const T&) {
             return x < T{} ? static_cast<T>(-T{1}) : (T{} < x ? T{1} : T{});
         });
     }
 
     template<backend::selector B = backend::automatic, typename T> requires properties::can_sign<T>
     tensor<T> sign(const tensor<T>& a) {
-        return detail::math_unary<B>(a, functor::sign{}, "sign()", "Sign", [](const T&, const T&) { return T{}; });
+        return detail::math_unary<B>(a, functor::sign{}, "sign()", "Sign", autograd::saved_values::none, [](const T&, const T&) { return T{}; });
     }
 
     template<backend::selector B = backend::automatic, typename T> requires properties::can_square<T>
     tensor<T> square(const tensor<T>& a) {
-        return detail::math_unary<B>(a, functor::square{}, "square()", "Square",
+        return detail::math_unary<B>(a, functor::square{}, "square()", "Square", autograd::saved_values::input,
                                      [](const T& x, const T&) { return static_cast<T>(x + x); });
     }
 
     template<backend::selector B = backend::automatic, typename T> requires properties::can_float_math<T>
     tensor<T> sqrt(const tensor<T>& a) {
-        return detail::math_unary<B>(a, functor::sqrt{}, "sqrt()", "Sqrt",
+        return detail::math_unary<B>(a, functor::sqrt{}, "sqrt()", "Sqrt", autograd::saved_values::output,
                                      [](const T&, const T& y) { return static_cast<T>(T{1} / (y + y)); });
     }
 
     template<backend::selector B = backend::automatic, typename T> requires properties::can_float_math<T>
     tensor<T> exp(const tensor<T>& a) {
-        return detail::math_unary<B>(a, functor::exp{}, "exp()", "Exp", [](const T&, const T& y) { return y; });
+        return detail::math_unary<B>(a, functor::exp{}, "exp()", "Exp", autograd::saved_values::output, [](const T&, const T& y) { return y; });
     }
 
     /// Natural logarithm. The free function is `ln` because `cognitive::log` is the namespace of the
     /// report system; the member is `t.log()` as usual.
     template<backend::selector B = backend::automatic, typename T> requires properties::can_float_math<T>
     tensor<T> ln(const tensor<T>& a) {
-        return detail::math_unary<B>(a, functor::log{}, "log()", "Log",
+        return detail::math_unary<B>(a, functor::log{}, "log()", "Log", autograd::saved_values::input,
                                      [](const T& x, const T&) { return static_cast<T>(T{1} / x); });
     }
 
     template<backend::selector B = backend::automatic, typename T> requires properties::can_float_math<T>
     tensor<T> floor(const tensor<T>& a) {
-        return detail::math_unary<B>(a, functor::floor{}, "floor()", "Floor", [](const T&, const T&) { return T{}; });
+        return detail::math_unary<B>(a, functor::floor{}, "floor()", "Floor", autograd::saved_values::none, [](const T&, const T&) { return T{}; });
     }
     template<backend::selector B = backend::automatic, typename T> requires properties::can_float_math<T>
     tensor<T> ceil(const tensor<T>& a) {
-        return detail::math_unary<B>(a, functor::ceil{}, "ceil()", "Ceil", [](const T&, const T&) { return T{}; });
+        return detail::math_unary<B>(a, functor::ceil{}, "ceil()", "Ceil", autograd::saved_values::none, [](const T&, const T&) { return T{}; });
     }
     template<backend::selector B = backend::automatic, typename T> requires properties::can_float_math<T>
     tensor<T> trunc(const tensor<T>& a) {
-        return detail::math_unary<B>(a, functor::trunc{}, "trunc()", "Trunc", [](const T&, const T&) { return T{}; });
+        return detail::math_unary<B>(a, functor::trunc{}, "trunc()", "Trunc", autograd::saved_values::none, [](const T&, const T&) { return T{}; });
     }
     /// Rounds half to even, like numpy.
     template<backend::selector B = backend::automatic, typename T> requires properties::can_float_math<T>
     tensor<T> round(const tensor<T>& a) {
-        return detail::math_unary<B>(a, functor::round{}, "round()", "Round", [](const T&, const T&) { return T{}; });
+        return detail::math_unary<B>(a, functor::round{}, "round()", "Round", autograd::saved_values::none, [](const T&, const T&) { return T{}; });
     }
 
     template<typename T> tensor<T> tensor<T>::abs() const requires properties::can_abs<T> { return cognitive::abs(*this); }

@@ -2,6 +2,7 @@
 
 #include <cognitive/detail/iterate.hpp>
 #include <cognitive/log/report.hpp>
+#include <cognitive/ops/checked.hpp>
 #include <cognitive/properties/is_contiguous.hpp>
 #include <cognitive/tensor/declaration.hpp>
 
@@ -39,9 +40,9 @@ namespace cognitive::detail {
         if (is_flat_pair(dst, src)) {
             const T* a = pi + src.offset();
             T* b = po + dst.offset();
-            for (std::size_t i = 0; i < n; ++i) b[i] = static_cast<T>(b[i] + a[i]);
+            for (std::size_t i = 0; i < n; ++i) b[i] = checked::add(b[i], a[i]);
         } else {
-            for_each_offset(dst.shape(), [&](std::size_t is, std::size_t id) { po[id] = static_cast<T>(po[id] + pi[is]); },
+            for_each_offset(dst.shape(), [&](std::size_t is, std::size_t id) { po[id] = checked::add(po[id], pi[is]); },
                             operand{&src.stride(), src.offset()}, operand{&dst.stride(), dst.offset()});
         }
     }

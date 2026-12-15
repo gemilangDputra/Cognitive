@@ -4,6 +4,7 @@
 #include <limits>
 
 #include <cognitive/backend/algorithms.hpp>
+#include <cognitive/ops/checked.hpp>
 
 /**
  * @file functors.hpp
@@ -14,6 +15,11 @@
  * (oneDNN binary / eltwise). `eigen_op` does the same for Eigen. Anything
  * without them simply runs on the generic loop. `commutative` lets the dispatcher swap operands when only the
  * first one needs broadcasting.
+ *
+ * `plus`, `minus`, `multiplies`, `divides` and `negate` go through `checked::` (ops/checked.hpp): signed integer
+ * overflow and integer division by zero are reported instead of being undefined behaviour. They carry
+ * `checks_integers`, which tells the in-place kernels to verify an integer operation completely before they
+ * write the first element (so a failing `a += b` leaves `a` unchanged).
  */
 
 namespace cognitive::functor {
@@ -58,26 +64,40 @@ namespace cognitive::functor {
         static constexpr backend::eigen_binary eigen_op = backend::eigen_binary::add;
         static constexpr backend::binary_alg alg = backend::binary_alg::add;
         static constexpr bool commutative = true;
-        template<class T> auto operator()(const T& x, const T& y) const { return x + y; }
+        static constexpr bool checks_integers = true;
+        template<class T> T operator()(const T& x, const T& y) const { return checked::add(x, y); }
     };
     struct minus {
         static constexpr backend::eigen_binary eigen_op = backend::eigen_binary::sub;
         static constexpr backend::binary_alg alg = backend::binary_alg::sub;
         static constexpr bool commutative = false;
-        template<class T> auto operator()(const T& x, const T& y) const { return x - y; }
+        static constexpr bool checks_integers = true;
+        template<class T> T operator()(const T& x, const T& y) const { return checked::sub(x, y); }
     };
     struct multiplies {
         static constexpr backend::eigen_binary eigen_op = backend::eigen_binary::mul;
         static constexpr backend::binary_alg alg = backend::binary_alg::mul;
         static constexpr bool commutative = true;
-        template<class T> auto operator()(const T& x, const T& y) const { return x * y; }
+        static constexpr bool checks_integers = true;
+        template<class T> T operator()(const T& x, const T& y) const { return checked::mul(x, y); }
     };
     struct divides {
         static constexpr backend::eigen_binary eigen_op = backend::eigen_binary::div;
         static constexpr backend::binary_alg alg = backend::binary_alg::div;
         static constexpr bool commutative = false;
-        template<class T> auto operator()(const T& x, const T& y) const { return x / y; }
+        static constexpr bool checks_integers = true;
+        template<class T> T operator()(const T& x, const T& y) const { return checked::div(x, y); }
     };
+
+    /// Unary minus (`checked::neg`: `-INT_MIN` is an overflow error).
+    struct negate {
+        static constexpr bool checks_integers = true;
+        template<class T> T operator()(const T& x) const { return checked::neg(x); }
+    };
+
+    /// True for the functors whose integer arithmetic can fail (see the file comment).
+    template<class Op>
+    concept checks_integer_arithmetic = requires { requires Op::checks_integers; };
 
     /// Larger of two (only `<` needed). Types with a quiet NaN propagate it, like numpy.
     struct maximum {

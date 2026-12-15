@@ -77,6 +77,11 @@ namespace cognitive {
 #endif
         (void)packed;
         backend::note(backend::kind::native);
+        if constexpr (functor::checks_integer_arithmetic<Op> && std::is_integral_v<T>) {
+            // `abs_` / `square_` / `neg_` of an integer can overflow: verify everything before writing anything.
+            detail::for_each_offset(geo_.shape, [&](std::size_t i) { (void)op(po[i]); },
+                                    detail::operand{&geo_.stride, geo_.offset});
+        }
         detail::for_each_offset(geo_.shape, [&](std::size_t i) { po[i] = static_cast<T>(op(po[i])); },
                                 detail::operand{&geo_.stride, geo_.offset});
     }
@@ -97,7 +102,7 @@ namespace cognitive {
             }
         }
 #endif
-        apply_unary_inplace([](const T& x) { return static_cast<T>(-x); }, backend::unary_alg::none, "neg_()");
+        apply_unary_inplace(functor::negate{}, backend::unary_alg::none, "neg_()");
         return *this;
     }
 

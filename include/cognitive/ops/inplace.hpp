@@ -23,6 +23,9 @@
  * requires grad is allowed but reported as a warning: the autograd graph
  * is not aware of the change.
  *
+ * Integer elements are checked (ops/checked.hpp): signed overflow and division by zero throw, and nothing is
+ * written when they do.
+ *
  * Backends (when the target is one packed run and the operands allow it):
  * BLAS `axpy` for `+=` / `-=` of an equal-shaped operand and `scal` for `*=` by
  * a scalar (float, double); oneDNN binary for large `float` operands.
@@ -109,6 +112,13 @@ namespace cognitive {
         }
         backend::note(backend::kind::native);
 
+        if constexpr (functor::checks_integer_arithmetic<Op> && std::is_integral_v<T>) {
+            // Integer overflow / division by zero is an error: find it before the first element is written, so a
+            // failing `a += b` leaves `a` as it was.
+            detail::for_each_offset(geo_.shape, [&](std::size_t is, std::size_t io) { (void)op(po[io], pi[is]); },
+                                    detail::operand{&source_stride, source.offset()},
+                                    detail::operand{&geo_.stride, geo_.offset});
+        }
         detail::for_each_offset(geo_.shape,
                                 [&](std::size_t is, std::size_t io) { po[io] = static_cast<T>(op(po[io], pi[is])); },
                                 detail::operand{&source_stride, source.offset()},

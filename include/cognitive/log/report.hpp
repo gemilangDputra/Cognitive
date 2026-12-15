@@ -59,6 +59,8 @@ namespace cognitive::log {
             else if constexpr (K == fail_kind::out_of_range) throw std::out_of_range(message);
             else if constexpr (K == fail_kind::length_error) throw std::length_error(message);
             else if constexpr (K == fail_kind::logic_error) throw std::logic_error(message);
+            else if constexpr (K == fail_kind::overflow_error) throw std::overflow_error(message);
+            else if constexpr (K == fail_kind::domain_error) throw std::domain_error(message);
             else throw std::runtime_error(message);
         }
     }

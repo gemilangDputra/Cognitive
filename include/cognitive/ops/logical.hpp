@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cognitive/core/scalar.hpp>
 #include <cognitive/ops/elementwise.hpp>
 #include <cognitive/ops/reduce_dim.hpp>
 #include <cognitive/properties/is_can_compare.hpp>
@@ -59,13 +60,13 @@ namespace cognitive {
     template<typename T, typename S>                                                               \
         requires (!properties::tensor_like<S> && std::convertible_to<S, T> && properties::CONCEPT<T>) \
     tensor<T> operator SYMBOL(const tensor<T>& a, const S& s) {                                    \
-        const T v = static_cast<T>(s);                                                             \
+        const T v = detail::scalar_to<T>(s, "operator" #SYMBOL);                                    \
         return detail::map_apply(a, [&v](const T& x) { return x SYMBOL v; });                      \
     }                                                                                              \
     template<typename T, typename S>                                                               \
         requires (!properties::tensor_like<S> && std::convertible_to<S, T> && properties::CONCEPT<T>) \
     tensor<T> operator SYMBOL(const S& s, const tensor<T>& a) {                                    \
-        const T v = static_cast<T>(s);                                                             \
+        const T v = detail::scalar_to<T>(s, "operator" #SYMBOL);                                    \
         return detail::map_apply(a, [&v](const T& x) { return v SYMBOL x; });                      \
     }
 

@@ -213,7 +213,7 @@ namespace cognitive::detail {
         tensor<T> out = solve_core<B>(a, b, where);
         if constexpr (autograd::differentiable<T>) {
             if (autograd::needs_graph(a, b)) {
-                autograd::record(out, "Solve", std::array{&a, &b},
+                autograd::record(out, "Solve", std::array{&a, &b}, {&a, a.requires_grad() ? &out : nullptr},
                     [a, b, x = out.detach(), na = a.requires_grad(), nb = b.requires_grad()](const tensor<T>& g) {
                         // a x = b:  gb = a^-T g,  ga = -gb x^T
                         autograd::grad_list<T> r(2);
@@ -250,7 +250,7 @@ namespace cognitive::detail {
         tensor<T> out = inv_core<B>(a, where);
         if constexpr (autograd::differentiable<T>) {
             if (autograd::needs_graph(a)) {
-                autograd::record(out, "Inv", std::array{&a}, [y = out.detach()](const tensor<T>& g) {
+                autograd::record(out, "Inv", std::array{&a}, {&out}, [y = out.detach()](const tensor<T>& g) {
                     // y = a^-1:  ga = -y^T g y^T
                     const tensor<T> yt = transpose_last(y);
                     autograd::grad_list<T> r;
@@ -293,7 +293,7 @@ namespace cognitive::detail {
         }
         if constexpr (autograd::differentiable<T>) {
             if (autograd::needs_graph(a)) {
-                autograd::record(out, "Det", std::array{&a}, [a, d = out.detach(), batch = am.batch](const tensor<T>& g) {
+                autograd::record(out, "Det", std::array{&a}, {&a, &out}, [a, d = out.detach(), batch = am.batch](const tensor<T>& g) {
                     // d(det a) = det(a) a^-T
                     std::vector<std::ptrdiff_t> column(batch.begin(), batch.end());
                     column.push_back(1);

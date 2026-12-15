@@ -7,6 +7,7 @@ set(COGNITIVE_TESTS
     construct
     diag
     error
+    hardening
     inplace_views
     linalg
     logic

@@ -42,7 +42,7 @@ namespace cognitive::learn::activation {
     /// Exact GELU, `x * Phi(x)`. oneDNN (eltwise gelu_erf) runs it on large packed `float` tensors under `automatic`.
     template<backend::selector B = backend::automatic, typename T> requires properties::can_float_math<T>
     tensor<T> gelu(const tensor<T>& a) {
-        return cognitive::detail::math_unary<B>(a, detail::gelu{}, "gelu()", "Gelu", [](const T& x, const T& y) {
+        return cognitive::detail::math_unary<B>(a, detail::gelu{}, "gelu()", "Gelu", autograd::saved_values::input, [](const T& x, const T& y) {
             (void)y;
             using F = long double;
             const F v = static_cast<F>(x);

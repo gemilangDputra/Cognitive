@@ -79,12 +79,16 @@ namespace cognitive::log {
         linalg_non_finite      = 414,
         linalg_result_not_finite = 415,
         det_out_of_range       = 416,
+        integer_overflow       = 417,
+        integer_div_zero       = 418,
+        scalar_not_representable = 419,
         // ---- 5xx: autograd --------------------------------------------
         backward_no_grad       = 501,
         backward_non_scalar    = 502,
         backward_shape         = 503,
         graph_released         = 504,
         requires_grad_nonleaf  = 505,
+        saved_tensor_modified  = 506,
         // ---- 6xx: factories -------------------------------------------
         arange_step_zero       = 601,
         range_empty            = 602,
@@ -161,7 +165,8 @@ namespace cognitive::log {
     };
 
     /// Exception thrown for an `error` entry.
-    enum class fail_kind { none, invalid_argument, out_of_range, length_error, logic_error, runtime_error };
+    enum class fail_kind { none, invalid_argument, out_of_range, length_error, logic_error, runtime_error,
+                           overflow_error, domain_error };
 
     struct entry {
         code id;
@@ -278,6 +283,12 @@ namespace cognitive::log {
              "overflows the element type or is too badly conditioned"},
             {det_out_of_range, error, runtime_error,
              "the determinant of matrix {} in the batch {} the element type, so it cannot be represented"},
+            {integer_overflow, error, overflow_error,
+             "signed integer overflow: {} does not fit in a {}-bit integer"},
+            {integer_div_zero, error, domain_error,
+             "integer division by zero: {} / 0"},
+            {scalar_not_representable, error, invalid_argument,
+             "the scalar cannot be used with this element type: {}"},
             {inplace_shape, error, invalid_argument,
              "in-place operation: the result of broadcasting {} with {} has shape {}, which cannot be stored in a tensor of shape {}"},
 
@@ -291,6 +302,9 @@ namespace cognitive::log {
              "the graph was freed by an earlier backward(); pass retain_graph=true to run it again"},
             {requires_grad_nonleaf, error, logic_error,
              "only leaf tensors can change requires_grad"},
+            {saved_tensor_modified, error, runtime_error,
+             "a tensor needed by the backward of {} was modified in place after the forward pass (version {} when "
+             "saved, {} now), so the gradient would be wrong; do the in-place change on a copy, or before the operation"},
 
             {arange_step_zero, error, invalid_argument, "step must not be zero"},
             {range_empty, error, invalid_argument,

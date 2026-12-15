@@ -155,7 +155,7 @@ namespace cognitive::learn::activation {
 
         if constexpr (autograd::differentiable<T>) {
             if (autograd::needs_graph(a)) {
-                autograd::record(out, "Softmax", std::array{&a}, [y = out.detach(), d](const tensor<T>& g) {
+                autograd::record(out, "Softmax", std::array{&a}, {&out}, [y = out.detach(), d](const tensor<T>& g) {
                     autograd::grad_list<T> r;
                     r.emplace_back(y * (g - (g * y).sum(static_cast<std::ptrdiff_t>(d), true)));
                     return r;

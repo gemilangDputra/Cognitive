@@ -121,7 +121,7 @@ namespace cognitive::detail {
 
         if constexpr (autograd::differentiable<T>) {
             if (autograd::needs_graph(a)) {
-                autograd::record(out, "Norm", std::array{&a},
+                autograd::record(out, "Norm", std::array{&a}, {&a, &out},
                                  [a, y = out.detach(), p, by_dim, d, keepdim](const tensor<T>& g) {
                     // `y` and `g` take the shape of `a` once the reduced dimension is put back as size 1.
                     const tensor<T> yk = (by_dim && !keepdim) ? y.unsqueeze(static_cast<std::ptrdiff_t>(d)) : y;

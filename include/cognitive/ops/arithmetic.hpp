@@ -5,6 +5,7 @@
 #include <string_view>
 
 #include <cognitive/autograd/record.hpp>
+#include <cognitive/core/scalar.hpp>
 #include <cognitive/ops/accumulate.hpp>
 #include <cognitive/backend/tags.hpp>
 #include <cognitive/ops/elementwise_dispatch.hpp>
@@ -22,7 +23,9 @@
  *
  * An operator exists exactly when the element type supports it. `tensor op
  * scalar` converts the scalar to the element type and uses the same code
- * (a 0-d tensor broadcasts). Results are new contiguous tensors; when an
+ * (a 0-d tensor broadcasts); the conversion is checked, so `tensor<int> + 2.7` or `tensor<uint8_t> - (-1)` is an
+ * error instead of a silent truncation (core/scalar.hpp). Integer arithmetic is checked as well: signed overflow
+ * and division by zero are reported (ops/checked.hpp). Results are new contiguous tensors; when an
  * input requires grad (and grad mode is on) the result records the
  * operation, with gradients summed back down to each input's shape.
  */
@@ -68,7 +71,9 @@ namespace cognitive {
             tensor<T> out = binary_apply<B>(a, b, functor::multiplies{}, where);
             if constexpr (autograd::differentiable<T>) {
                 if (autograd::needs_graph(a, b)) {
+                    // grad(a) needs b and grad(b) needs a: only what the backward reads is checked for in-place changes
                     autograd::record(out, "Mul", std::array{&a, &b},
+                        {a.requires_grad() ? &b : nullptr, b.requires_grad() ? &a : nullptr},
                         [a, b, na = a.requires_grad(), nb = b.requires_grad()](const tensor<T>& g) {
                             autograd::grad_list<T> r(2);
                             if (na) r[0] = detail::sum_to(g * b, a.shape());
@@ -86,6 +91,7 @@ namespace cognitive {
             if constexpr (autograd::differentiable<T>) {
                 if (autograd::needs_graph(a, b)) {
                     autograd::record(out, "Div", std::array{&a, &b},
+                        {a.requires_grad() || b.requires_grad() ? &b : nullptr, b.requires_grad() ? &a : nullptr},
                         [a, b, na = a.requires_grad(), nb = b.requires_grad()](const tensor<T>& g) {
                             autograd::grad_list<T> r(2);
                             if (na) r[0] = detail::sum_to(g / b, a.shape());
@@ -109,7 +115,7 @@ namespace cognitive {
 
     template<typename T> requires properties::can_neg<T>
     tensor<T> operator-(const tensor<T>& a) {
-        tensor<T> out = detail::map_apply(a, [](const T& x) { return -x; });
+        tensor<T> out = detail::map_apply(a, functor::negate{});
         if constexpr (autograd::differentiable<T>) {
             if (autograd::needs_graph(a)) {
                 autograd::record(out, "Neg", std::array{&a}, [](const tensor<T>& g) {
@@ -138,13 +144,13 @@ namespace cognitive {
         requires (!properties::tensor_like<S> && std::convertible_to<S, T> &&                 \
                   requires(const tensor<T>& t) { t SYMBOL t; })                                    \
     tensor<T> operator SYMBOL(const tensor<T>& a, const S& s) {                                    \
-        return a SYMBOL tensor<T>::full({}, static_cast<T>(s));                                    \
+        return a SYMBOL tensor<T>::full({}, detail::scalar_to<T>(s, "operator" #SYMBOL));         \
     }                                                                                              \
     template<typename T, typename S>                                                               \
         requires (!properties::tensor_like<S> && std::convertible_to<S, T> &&                 \
                   requires(const tensor<T>& t) { t SYMBOL t; })                                    \
     tensor<T> operator SYMBOL(const S& s, const tensor<T>& a) {                                    \
-        return tensor<T>::full({}, static_cast<T>(s)) SYMBOL a;                                    \
+        return tensor<T>::full({}, detail::scalar_to<T>(s, "operator" #SYMBOL)) SYMBOL a;         \
     }
 
     COGNITIVE_SCALAR_OPERATOR(+)

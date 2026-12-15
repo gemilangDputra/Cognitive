@@ -50,6 +50,7 @@ namespace cognitive {
         if constexpr (autograd::differentiable<T>) {
             if (autograd::needs_graph(*this, other)) {
                 autograd::record(out, "MatMul", std::array{this, &other},
+                    {other.requires_grad() ? this : nullptr, requires_grad() ? &other : nullptr},
                     [a = *this, b = other, na = requires_grad(), nb = other.requires_grad()](const tensor& g) {
                         autograd::grad_list<T> r(2);
                         const bool av = a.ndim() == 1, bv = b.ndim() == 1;

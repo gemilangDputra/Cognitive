@@ -8,6 +8,7 @@
 #include <cognitive/autograd/record.hpp>
 #include <cognitive/ops/arithmetic.hpp>
 #include <cognitive/ops/elementwise.hpp>
+#include <cognitive/ops/extreme_order.hpp>
 #include <cognitive/ops/reduce.hpp>
 #include <cognitive/ops/reduce_dim.hpp>
 #include <cognitive/shape/validate.hpp>
@@ -24,6 +25,10 @@
  * Gradients: `max()` / `min()` over everything share the gradient evenly
  * between tied elements; the `dim` versions send it to the element that won
  * (the first one).
+ *
+ * NaN: it beats every number wherever it sits (the first NaN of the scan wins), so `max()` / `min()` give NaN
+ * when the input has one, like `maximum()` and `norm()` (ops/extreme_order.hpp). The gradient of `max()` /
+ * `min()` is then shared between the NaN elements.
  */
 
 namespace cognitive::detail {
@@ -38,7 +43,7 @@ namespace cognitive::detail {
         for_each_offset(t.shape(),
                         [&](std::size_t i) {
                             if (first) { best_at = i; first = false; }
-                            else if (better(p[i], p[best_at])) best_at = i;
+                            else if (extreme_replaces(p[i], p[best_at], better)) best_at = i;
                         },
                         operand{&t.stride(), t.offset()});
         return p[best_at];
@@ -51,12 +56,17 @@ namespace cognitive::detail {
 
         if constexpr (autograd::differentiable<T>) {
             if (autograd::needs_graph(t)) {
-                autograd::record(out, std::string(name), std::array{&t}, [a = t, best](const tensor<T>& grad) {
-                    // 1 where the element equals the extreme, shared evenly between ties.
-                    const tensor<T> mask = map_apply(a, [&best](const T& x) { return x == best ? T{1} : T{}; });
+                autograd::record(out, std::string(name), std::array{&t}, {&t}, [a = t, best](const tensor<T>& grad) {
+                    // 1 where the element equals the extreme (where it is a NaN, when the extreme is a NaN),
+                    // shared evenly between ties.
+                    const bool nan_extreme = is_nan_value(best);
+                    const tensor<T> mask = map_apply(a, [&best, nan_extreme](const T& x) {
+                        return (nan_extreme ? is_nan_value(x) : x == best) ? T{1} : T{};
+                    });
                     const T ties = mask.sum().item();
                     autograd::grad_list<T> r;
-                    r.emplace_back(mask * (grad / ties));
+                    if (ties == T{}) r.emplace_back(tensor<T>::zeros(a.shape()));   // nothing matches: no share to give
+                    else r.emplace_back(mask * (grad / ties));
                     return r;
                 });
             }
@@ -78,7 +88,7 @@ namespace cognitive::detail {
         tensor<T> out = reduce_dim<T>(t, d, keepdim, [&](const T* p, std::size_t step, std::size_t n) {
             std::size_t best_at = 0;
             for (std::size_t k = 1; k < n; ++k) {
-                if (better(p[k * step], p[best_at * step])) best_at = k;
+                if (extreme_replaces(p[k * step], p[best_at * step], better)) best_at = k;
             }
             winners->push_back(best_at);
             return p[best_at * step];

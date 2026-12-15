@@ -458,6 +458,14 @@ Gradient tracking requires an element type behaving like a real number, represen
 
 A compatible user-defined fixed-point type can therefore work with autograd just like `double`.
 
+#### Numeric safety
+
+- **Integers:** signed `+ - * /`, unary `-`, `abs` and `square` report overflow (`E0417`, `std::overflow_error`) and division by zero (`E0418`, `std::domain_error`, `bool` included, `INT_MIN / -1` is an overflow). Unsigned integers stay modular. A failing in-place operation leaves the target unchanged. `matmul`/`dot` on integers are not checked yet.
+- **`sum` / `mean`:** accumulated in a wider type (128-bit integers, `double` with Neumaier compensation for floating types). A sum that does not fit the element type is `E0417`.
+- **Scalars:** `tensor op scalar` (and `+=`, `maximum`, `pow`, bitwise) converts only when the value survives: `tensor<int> + 2.7`, `tensor<uint8_t> + (-1)` or `tensor<float> + 1e300` are `E0419`. `2.0` to int, NaN/Inf to float and ordinary rounding are accepted.
+- **NaN:** `max`, `min`, `argmax`, `argmin` return the NaN (the first one for `arg*`) wherever it sits, like `maximum()` and `norm()`.
+- **Autograd:** every storage has a `version()`. Backward functions that read a tensor's values (`a * b`, `a / b`, `exp`, ...) fail with `E0506` if it was modified in place after the forward pass.
+
 ### Eye and Diag
 
 `eye` accepts a diagonal offset, and `diag` supports both directions of NumPy-style diagonal construction and extraction.

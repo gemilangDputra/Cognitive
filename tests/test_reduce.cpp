@@ -115,8 +115,10 @@ static void inplace() {
     tensor<int> n({4, 8});
     n /= 2;
     CHECK_EQ(n.at({1}), 4);
-    n += 1.9;                                       // converted to int, like the other scalar operators
-    CHECK_EQ(n.at({0}), 3);
+    CHECK_THROWS(n += 1.9, std::invalid_argument);  // a fractional scalar is not silently truncated any more
+    CHECK_EQ(n.at({0}), 2);
+    n += 2.0;                                       // an integral value converts without loss
+    CHECK_EQ(n.at({0}), 4);
     static_assert(!has_sub_assign<std::string> && has_sub_assign<int>);
     tensor<std::string> s({"a"});
     s += std::string("b");

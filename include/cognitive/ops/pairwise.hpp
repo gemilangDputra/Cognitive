@@ -5,6 +5,7 @@
 #include <string_view>
 
 #include <cognitive/autograd/record.hpp>
+#include <cognitive/core/scalar.hpp>
 #include <cognitive/backend/tags.hpp>
 #include <cognitive/ops/accumulate.hpp>
 #include <cognitive/ops/arithmetic.hpp>
@@ -34,7 +35,7 @@ namespace cognitive::detail {
         tensor<T> out = binary_apply<B>(a, b, op{}, where);
         if constexpr (autograd::differentiable<T>) {
             if (autograd::needs_graph(a, b)) {
-                autograd::record(out, Max ? "Maximum" : "Minimum", std::array{&a, &b},
+                autograd::record(out, Max ? "Maximum" : "Minimum", std::array{&a, &b}, {&a, &b},
                     [a, b, na = a.requires_grad(), nb = b.requires_grad()](const tensor<T>& g) {
                         // share(x, y): 1 if x wins, 0 if y wins, 1/2 on a tie.
                         const auto share = [](const T& x, const T& y) {
@@ -62,16 +63,16 @@ namespace cognitive {
     /// With a scalar: `maximum(x, 0.f)` is `relu`.
     template<backend::selector B = backend::automatic, typename T, typename S>
         requires (!properties::tensor_like<S> && std::convertible_to<S, T> && properties::can_order<T>)
-    tensor<T> maximum(const tensor<T>& a, const S& s) { return maximum<B>(a, tensor<T>::full({}, static_cast<T>(s))); }
+    tensor<T> maximum(const tensor<T>& a, const S& s) { return maximum<B>(a, tensor<T>::full({}, detail::scalar_to<T>(s, "maximum()"))); }
     template<backend::selector B = backend::automatic, typename T, typename S>
         requires (!properties::tensor_like<S> && std::convertible_to<S, T> && properties::can_order<T>)
-    tensor<T> maximum(const S& s, const tensor<T>& a) { return maximum<B>(tensor<T>::full({}, static_cast<T>(s)), a); }
+    tensor<T> maximum(const S& s, const tensor<T>& a) { return maximum<B>(tensor<T>::full({}, detail::scalar_to<T>(s, "maximum()")), a); }
     template<backend::selector B = backend::automatic, typename T, typename S>
         requires (!properties::tensor_like<S> && std::convertible_to<S, T> && properties::can_order<T>)
-    tensor<T> minimum(const tensor<T>& a, const S& s) { return minimum<B>(a, tensor<T>::full({}, static_cast<T>(s))); }
+    tensor<T> minimum(const tensor<T>& a, const S& s) { return minimum<B>(a, tensor<T>::full({}, detail::scalar_to<T>(s, "minimum()"))); }
     template<backend::selector B = backend::automatic, typename T, typename S>
         requires (!properties::tensor_like<S> && std::convertible_to<S, T> && properties::can_order<T>)
-    tensor<T> minimum(const S& s, const tensor<T>& a) { return minimum<B>(tensor<T>::full({}, static_cast<T>(s)), a); }
+    tensor<T> minimum(const S& s, const tensor<T>& a) { return minimum<B>(tensor<T>::full({}, detail::scalar_to<T>(s, "minimum()")), a); }
 
     template<typename T>
     tensor<T> tensor<T>::maximum(const tensor& other) const requires properties::can_order<T> {

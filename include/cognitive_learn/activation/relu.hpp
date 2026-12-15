@@ -40,7 +40,7 @@ namespace cognitive::learn::activation {
     /// `max(x, 0)`. oneDNN (eltwise relu) and Eigen run it on large packed tensors under `automatic`.
     template<backend::selector B = backend::automatic, typename T> requires properties::can_float_math<T>
     tensor<T> relu(const tensor<T>& a) {
-        return cognitive::detail::math_unary<B>(a, detail::relu{}, "relu()", "Relu",
+        return cognitive::detail::math_unary<B>(a, detail::relu{}, "relu()", "Relu", autograd::saved_values::input,
                                                 [](const T& x, const T&) { return T{} < x ? T{1} : T{}; });
     }
 }
