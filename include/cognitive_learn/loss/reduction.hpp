@@ -15,6 +15,7 @@
 #include <stdexcept>
 #include <string>
 
+#include <cognitive/log/report.hpp>         // log::raise
 #include <cognitive/ops/reduce.hpp>
 #include <cognitive/tensor/core.hpp>
 #include <cognitive_learn/module.hpp>
@@ -36,7 +37,7 @@ namespace cognitive::learn::loss {
                 case reduction::sum:  return losses.sum();
                 case reduction::none: return losses;
             }
-            throw std::invalid_argument(std::string(where) + ": unknown reduction");
+            log::raise<log::code::reduction_unknown>(where, static_cast<int>(how));
         }
     }
 }

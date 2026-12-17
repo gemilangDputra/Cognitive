@@ -161,7 +161,11 @@ namespace cognitive::log {
         text_not_fitted        = 1016,
         text_values_rounded    = 1017,
         text_tokens_unknown    = 1018,
-        text_min_frequency_invalid = 1019
+        text_min_frequency_invalid = 1019,
+
+        trainer_no_samples      = 1020,
+        trainer_batch_size      = 1021,
+        trainer_sample_shape    = 1022
     };
 
     /// Exception thrown for an `error` entry.
@@ -441,6 +445,12 @@ namespace cognitive::log {
              "{} of {} token(s) are not in the vocabulary and became the unknown token"},
             {text_min_frequency_invalid, error, invalid_argument,
              "the minimum pair frequency must be at least 1 (got {})"},
+            {trainer_no_samples, error, invalid_argument,
+             "the data is empty, so there is no sample to use"},
+            {trainer_batch_size, error, invalid_argument,
+             "the batch size must be at least 1 (got {})"},
+            {trainer_sample_shape, error, invalid_argument,
+             "sample {} has input shape {} and target shape {}, but the expected shapes are {} and {}"},
         });
     }();
 

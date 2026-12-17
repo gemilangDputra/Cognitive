@@ -27,39 +27,48 @@
 #include <cognitive/ops/extrema.hpp>        // max(dim, keepdim)
 #include <cognitive/ops/reduce.hpp>         // sum(dim, keepdim), mean(), sum()
 #include <cognitive/ops/unary_math.hpp>     // exp(), log()
+#include <cognitive/shape/validate.hpp>     // shape::normalize_dim
 #include <cognitive/tensor/core.hpp>        // tensor, operator -, *
+#include <cstddef>
 #include <cognitive_learn/loss/reduction.hpp>
 #include <cognitive_learn/module.hpp>
 
 namespace cognitive::learn::loss {
-    /// Cross-entropy for probabilities. `prediction` must already be softmax output.
+    /**
+     * @brief Cross-entropy for probabilities. `prediction` must already be softmax output.
+     * @param dim the class dimension. The default -1 is the last one, i.e. rows of {batch, classes}.
+     *            For columns of {classes, batch} pass 0.
+     */
     template<typename T>
     tensor<T> categorical_cross_entropy(const tensor<T>& prediction, const tensor<T>& target,
-                                        reduction how = reduction::mean) {
+                                        reduction how = reduction::mean, std::ptrdiff_t dim = -1) {
         if (prediction.shape() != target.shape()) {
             log::raise<log::code::loss_shape_mismatch>("categorical_cross_entropy()",
                                                        cognitive::shape_text(prediction.shape()),
                                                        cognitive::shape_text(target.shape()));
         }
 
+        const std::size_t d = shape::normalize_dim(dim, prediction.ndim(), "categorical_cross_entropy()");
         const tensor<T> clipped = cognitive::clamp(prediction, T{1e-12}, T{1});
-        const tensor<T> per_sample = -(target * clipped.log()).sum(-1);
+        const tensor<T> per_sample = -(target * clipped.log()).sum(static_cast<std::ptrdiff_t>(d));
         return detail::apply_reduction(per_sample, how, "categorical_cross_entropy");
     }
 
     /// Cross-entropy for raw scores (logits), using the numerically stable log-softmax.
     template<typename T>
     tensor<T> categorical_cross_entropy_with_logits(const tensor<T>& logits, const tensor<T>& target,
-                                                    reduction how = reduction::mean) {
+                                                    reduction how = reduction::mean, std::ptrdiff_t dim = -1) {
         if (logits.shape() != target.shape()) {
             log::raise<log::code::loss_shape_mismatch>("categorical_cross_entropy_with_logits()",
                                                        cognitive::shape_text(logits.shape()),
                                                        cognitive::shape_text(target.shape()));
         }
 
-        const tensor<T> shifted = logits - logits.max(-1, true);
-        const tensor<T> log_probs = shifted - shifted.exp().sum(-1, true).log();
-        const tensor<T> per_sample = -(target * log_probs).sum(-1);
+        const std::size_t d = shape::normalize_dim(dim, logits.ndim(), "categorical_cross_entropy_with_logits()");
+        const auto dd = static_cast<std::ptrdiff_t>(d);
+        const tensor<T> shifted = logits - logits.max(dd, true);
+        const tensor<T> log_probs = shifted - shifted.exp().sum(dd, true).log();
+        const tensor<T> per_sample = -(target * log_probs).sum(dd);
         return detail::apply_reduction(per_sample, how, "categorical_cross_entropy_with_logits");
     }
 }

@@ -12,7 +12,10 @@
  * The base stores non-owning pointers to the parameters. The parameters must outlive the optimizer.
  */
 
+#include <cmath>
 #include <vector>
+
+#include <cognitive/log/report.hpp>           // log::raise
 
 #include <cognitive/autograd/mode.hpp>
 #include <cognitive/tensor/tensor.hpp>
@@ -33,7 +36,10 @@ namespace cognitive::learn::optimizer {
         using config_type = Config;
 
         /// @param config hyperparameters, copied.
-        explicit optimizer_base(const Config& config) : config_(config) {}
+        explicit optimizer_base(const Config& config) : config_(config) {
+            const T lr = config.learning_rate;
+            if (!(lr > T{0}) || !std::isfinite(lr)) log::raise<log::code::learning_rate_invalid>("optimizer", lr);
+        }
 
         /**
          * @brief Registers a parameter to update.

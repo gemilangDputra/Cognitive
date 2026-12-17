@@ -67,7 +67,7 @@ namespace cognitive::learn::optimizer {
          * update itself is not recorded and does not warn about in-place ops on leaves.
          */
         void step() {
-            no_grad_guard guard;
+            typename base::no_grad_guard guard;
 
             const T lr = this->config_.learning_rate;
             const T mu = this->config_.momentum;
