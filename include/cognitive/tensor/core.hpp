@@ -9,7 +9,7 @@
  * enough to create tensors and multiply them. Nothing has to come through an umbrella header.
  *
  * It holds the class (`declaration.hpp`) and the definitions of construction, factories, element
- * access, views, reshape, copy, autograd access, diagonals and in-place views, plus `+ - * /`
+ * access, views, reshape, copy, autograd access, diagonals, joins (`cat`, `stack`) and in-place views, plus `+ - * /`
  * (`ops/arithmetic.hpp`) because the autograd engine adds gradients. The other operations
  * (comparison, reductions, linear algebra, ...) are not here: each lives in its own `ops/` header
  * that includes this one.
@@ -33,6 +33,7 @@
 #include <cognitive/tensor/copy.hpp>
 #include <cognitive/tensor/autograd_api.hpp>
 #include <cognitive/tensor/diag.hpp>
+#include <cognitive/tensor/join.hpp>
 #include <cognitive/tensor/inplace_views.hpp>
 
 // The autograd engine adds gradients together (`a + b`), so the tensor carries basic arithmetic.

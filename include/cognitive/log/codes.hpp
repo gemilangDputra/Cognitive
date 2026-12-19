@@ -45,6 +45,10 @@ namespace cognitive::log {
         zero_dim_index         = 116,
         shape_overflow         = 117,
         geometry_rank          = 118,
+        join_empty             = 119,
+        join_zero_dim          = 120,
+        join_ndim              = 121,
+        join_shape             = 122,
         // ---- 2xx: indexing --------------------------------------------
         index_out_of_range     = 201,
         index_empty_dim        = 202,
@@ -82,6 +86,13 @@ namespace cognitive::log {
         integer_overflow       = 417,
         integer_div_zero       = 418,
         scalar_not_representable = 419,
+        conv_input_rank        = 420,
+        conv_weight_shape      = 421,
+        conv_groups            = 422,
+        conv_channel_mismatch  = 423,
+        conv_param             = 424,
+        conv_bias_shape        = 425,
+        conv_too_small         = 426,
         // ---- 5xx: autograd --------------------------------------------
         backward_no_grad       = 501,
         backward_non_scalar    = 502,
@@ -165,7 +176,13 @@ namespace cognitive::log {
 
         trainer_no_samples      = 1020,
         trainer_batch_size      = 1021,
-        trainer_sample_shape    = 1022
+        trainer_sample_shape    = 1022,
+        conv_kernel             = 1023,
+        conv_length             = 1024,
+        conv_channels           = 1025,
+        conv_rank               = 1026,
+        conv_stride             = 1027,
+        conv_batch              = 1028
     };
 
     /// Exception thrown for an `error` entry.
@@ -220,6 +237,14 @@ namespace cognitive::log {
              "shape {} has more elements than fit in std::size_t"},
             {geometry_rank, error, invalid_argument,
              "shape {} and stride {} must have the same length"},
+            {join_empty, error, invalid_argument,
+             "there is nothing to join: the list of tensors is empty"},
+            {join_zero_dim, error, invalid_argument,
+             "a 0-d tensor has no dimension to join along (stack() can build a 1-d tensor from 0-d tensors)"},
+            {join_ndim, error, invalid_argument,
+             "tensor {} has {} dimension(s), but the first tensor has {}"},
+            {join_shape, error, invalid_argument,
+             "tensor {} has shape {}, but the first tensor has shape {} (the shapes must match {})"},
 
             {index_out_of_range, error, out_of_range,
              "index {} is out of range for dimension {} with size {} (valid range: [-{}, {}])"},
@@ -293,6 +318,20 @@ namespace cognitive::log {
              "integer division by zero: {} / 0"},
             {scalar_not_representable, error, invalid_argument,
              "the scalar cannot be used with this element type: {}"},
+            {conv_input_rank, error, invalid_argument,
+             "the input needs {} dimensions (channels, ...) or {} (batch, channels, ...), but it has {}"},
+            {conv_weight_shape, error, invalid_argument,
+             "the weight needs {} dimensions (out_channels, in_channels / groups, kernel...) with no empty kernel dimension, got {}"},
+            {conv_groups, error, invalid_argument,
+             "groups ({}) must be at least 1 and divide the input channels ({}) and the output channels ({})"},
+            {conv_channel_mismatch, error, invalid_argument,
+             "the input has {} channel(s) but the weight expects {} ({} per group x {} group(s))"},
+            {conv_param, error, invalid_argument,
+             "the {} must be at least 1 in every spatial dimension, got {}"},
+            {conv_bias_shape, error, invalid_argument,
+             "the bias must have shape ({},) (one value per output channel), got {}"},
+            {conv_too_small, error, invalid_argument,
+             "the padded input extent {} is smaller than the dilated kernel extent {} in spatial dimension {}"},
             {inplace_shape, error, invalid_argument,
              "in-place operation: the result of broadcasting {} with {} has shape {}, which cannot be stored in a tensor of shape {}"},
 
@@ -451,6 +490,18 @@ namespace cognitive::log {
              "the batch size must be at least 1 (got {})"},
             {trainer_sample_shape, error, invalid_argument,
              "sample {} has input shape {} and target shape {}, but the expected shapes are {} and {}"},
+            {conv_kernel, error, invalid_argument,
+             "the kernel size must be at least 1 (got {})"},
+            {conv_length, error, invalid_argument,
+             "the padded input length {} is shorter than the kernel size {}"},
+            {conv_channels, error, invalid_argument,
+             "conv1d expects {} input channel(s) but the input has {}"},
+            {conv_rank, error, invalid_argument,
+             "conv1d expects a 2-d input (channels, length) or a 3-d input (batch, channels, length), but the input has {} dimension(s)"},
+            {conv_stride, error, invalid_argument,
+             "the stride must be at least 1 (got {})"},
+            {conv_batch, error, invalid_argument,
+             "the batch must contain at least one sample (got {})"},
         });
     }();
 

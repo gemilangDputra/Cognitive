@@ -5,10 +5,12 @@ set(COGNITIVE_TESTS
     backend
     blas
     construct
+    conv
     diag
     error
     hardening
     inplace_views
+    join
     linalg
     logic
     math

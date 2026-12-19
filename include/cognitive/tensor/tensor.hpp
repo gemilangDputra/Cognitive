@@ -24,6 +24,7 @@
 #include <cognitive/ops/linalg.hpp>
 #include <cognitive/ops/norm.hpp>
 #include <cognitive/ops/matmul.hpp>
+#include <cognitive/ops/conv.hpp>
 #include <cognitive/ops/dot.hpp>
 #include <cognitive/ops/unary_math.hpp>
 #include <cognitive/ops/pairwise.hpp>

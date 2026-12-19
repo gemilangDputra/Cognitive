@@ -1,17 +1,17 @@
 # Cognitive
 
-A header-only **C++20 tensor library** built for numerical computing, experimentation, research, and simulation.
+A header-only **C++20 platform** for numerical computing, experimentation, and simulation.
 
-Cognitive features its own tensor engine with shared-storage memory management, NumPy-style construction and views, broadcasting, mathematical operations, and reverse-mode automatic differentiation (Autograd).
+At its core is a tensor engine with shared-storage memory, NumPy-style construction and views, broadcasting, and reverse-mode automatic differentiation (Autograd). On this foundation, Cognitive grows into domain modules such as `cognitive_vision` and `cognitive_learn`.
 
-Designed with extensibility and performance in mind, Cognitive supports optional computational acceleration through **BLAS**, **oneDNN**, **Eigen**, and **LAPACK**, while retaining its own native execution kernels. Backend dispatch lets operations select an appropriate implementation automatically or use an explicitly selected backend.
-
-Cognitive is intended to be more than a tensor library. It serves as a computational playground for exploring ideas, a foundation for research and experimentation, and a platform for numerical computing and simulation.
+Performance comes from optional backends (**BLAS**, **oneDNN**, **Eigen**, **LAPACK**), while the native kernels remain the default. Backend dispatch selects an implementation automatically or uses one you choose explicitly.
 
 ## Table of Contents
 
 - [Project Vision](#project-vision)
+- [Get Started](#get-started)
 - [Cognitive Vision](include/cognitive_vision/README.md)
+- [Cognitive Learn](include/cognitive_learn/README.md)
 - [Highlights](#highlights)
 - [Quick Example](#quick-example)
 - [Dependencies](#dependencies)
@@ -37,13 +37,13 @@ Cognitive is designed to evolve into a family of modular computational libraries
 | Module | Scope |
 | --- | --- |
 | [**Cognitive Vision**](include/cognitive_vision/README.md) | Computer vision and image processing, including reading and writing video (FFmpeg) |
-| **Cognitive Learn** | Machine learning, neural network building blocks, and deep learning operations |
+| [**Cognitive Learn**](include/cognitive_learn/README.md) | Neural network layers, losses, optimizers, a training loop, and text tokenization (experimental) |
 | **Cognitive Wave** | Signal processing, including the Fast Fourier Transform (FFT) |
 | **Cognitive Lab** | Scientific computing, experimentation, and research tooling |
 | **Cognitive Geo** | Geometric and geospatial computation |
 | **Cognitive Playground** | An interactive, notebook-style environment (similar to Jupyter) for running and exploring Cognitive code |
 
-> These modules represent the project's long-term direction. They are in the design stage and are not available in the current release.
+> Cognitive Vision and Cognitive Learn are available in the current release, enabled through their CMake options. Cognitive Learn is experimental. The other modules represent the project's long-term direction and are in the design stage.
 
 ## Highlights
 
@@ -54,6 +54,101 @@ Cognitive is designed to evolve into a family of modular computational libraries
 - **Extensible Element Types**: Operations constrained by the capabilities of their element types rather than a fixed set of numeric types.
 - **Modular Architecture**: A foundation for future specialized computational modules.
 - **Developer Playground**: An optional development environment for experimenting with Cognitive.
+
+## Get Started
+
+This section takes you from an empty checkout to a running program. It assumes a C++20 compiler, CMake 3.18 or newer, and spdlog (see [Dependencies](#dependencies)).
+
+### 1. Build
+
+From the root of the repository:
+
+```bash
+cmake -S . -B build
+cmake --build build
+```
+
+To build the optional modules too, add their options at configure time:
+
+```bash
+cmake -S . -B build -DCOGNITIVE_USE_VISION=ON -DCOGNITIVE_USE_LEARN=ON
+cmake --build build
+```
+
+The [build script](BUILD.md) does the same with fewer flags, for example `./build.sh --release --use-dependency learn`.
+
+### 2. Run the tests
+
+```bash
+ctest --test-dir build --output-on-failure
+```
+
+`test_version` is known to fail until its expected version string is updated to match `version.hpp`. Every other test should pass.
+
+### 3. Write your first program
+
+Save this as `first.cpp`. It builds a small computation, asks for the gradient of its result, and shows that `no_grad` records nothing:
+
+```cpp
+#include <iostream>
+#include <cognitive/cognitive.hpp>
+
+int main() {
+    using cognitive::tensor;
+    namespace autograd = cognitive::autograd;
+
+    // A tensor that tracks gradients, and a computation on it.
+    tensor<double> w({{0.5, -1.0}, {2.0, 0.25}}, autograd::requires_grad);
+    tensor<double> x({{1.0, 2.0}, {3.0, 4.0}});
+
+    auto loss = (x.matmul(w) * 2.0).sum();
+    loss.backward();
+    std::cout << "loss = " << loss.item() << '\n';
+    std::cout << "dloss/dw =\n" << *w.grad() << '\n';
+
+    // No graph is recorded inside no_grad.
+    {
+        autograd::no_grad_guard guard;
+        auto y = x.matmul(w);
+        std::cout << "requires_grad inside no_grad: " << std::boolalpha << y.requires_grad() << '\n';
+    }
+}
+```
+
+Output:
+
+```text
+loss = 23
+dloss/dw =
+tensor([[ 8.,  8.],
+        [12., 12.]])
+requires_grad inside no_grad: false
+```
+
+Read it in three steps:
+
+1. `requires_grad` marks `w` as a leaf whose gradient we want. `x` does not need one.
+2. `loss` is a scalar built from `w`. `backward()` fills `w.grad()` with `d loss / d w`.
+3. The gradient is `[[8, 8], [12, 12]]`. Row `i` equals twice the sum of column `i` of `x` (column sums 4 and 6), so every entry in a row is the same.
+
+To compile it with CMake, link your target against the library:
+
+```cmake
+add_executable(first first.cpp)
+target_link_libraries(first PRIVATE cognitive::cognitive)
+```
+
+### 4. Train a small network
+
+Once the learn module is enabled, [Cognitive Learn](include/cognitive_learn/README.md#quick-start) has a complete example. It trains a five-class classifier to about 99.6% accuracy on synthetic data, and it explains each step.
+
+### Where to go next
+
+- [Quick Example](#quick-example) and [The Tensor](#the-tensor) for the tensor API.
+- [Autograd](#autograd) for how gradients are recorded and propagated.
+- [Cognitive Learn](include/cognitive_learn/README.md) for layers, losses, optimizers and the trainer.
+- [Cognitive Vision](include/cognitive_vision/README.md) for image and video input and output.
+- [BUILD.md](BUILD.md) for every build option and the build script.
 
 ## Quick Example
 
@@ -218,9 +313,9 @@ A backend is represented by a tag type, and backend-aware operations accept it a
 | --- | --- |
 | `backend::automatic` | Default. Selects the best compiled-in backend that can handle the operation, otherwise native |
 | `backend::native` | Built-in kernels; supports any compatible element type and layout |
-| `backend::blas` | CBLAS; supports `float` and `double` |
-| `backend::onednn` | oneDNN; supports `float` |
-| `backend::eigen` | Eigen; supports `float` and `double` (see [Eigen Backend](#eigen-backend)) |
+| `backend::blas` | CBLAS; supports `float` and `double`. Convolution runs as im2col + `gemm` |
+| `backend::onednn` | oneDNN; supports `float`. Includes convolution (forward and backward) |
+| `backend::eigen` | Eigen; supports `float` and `double` (see [Eigen Backend](#eigen-backend)); no convolution |
 | `backend::lapack` | LAPACK; `solve`, `inv`, `det` and `svd` for `float` and `double` (see [Linear Algebra](#linear-algebra)) |
 
 ### Backend Selection
@@ -309,6 +404,38 @@ The automatic selection order for `matmul` is:
 1. BLAS
 2. oneDNN (for sufficiently large products)
 3. Native
+
+### Convolution
+
+`conv1d`, `conv2d` and `conv3d` are core operations with stride, zero padding, dilation, groups, an optional bias, and autograd for the input, the weight and the bias. Like the deep-learning libraries, "convolution" is cross-correlation: the kernel is not flipped.
+
+```cpp
+#include <cognitive/cognitive.hpp>
+using namespace cognitive;
+
+auto x = tensor<float>::randn({8, 3, 32, 32});          // {N, C_in, H, W}; {C_in, H, W} works too
+auto w = tensor<float>::randn({16, 3, 3, 3});           // {C_out, C_in / groups, KH, KW}
+auto b = tensor<float>::zeros({16});                    // {C_out}, optional
+
+auto y = conv2d(x, w);                                              // {8, 16, 30, 30}
+auto z = conv2d(x, w, b, {.stride = {2, 2}, .padding = {1, 1}});    // {8, 16, 16, 16}
+auto d = conv2d(x, w, {.dilation = {2, 2}});                        // options without a bias
+auto o = conv2d<backend::onednn>(x, w, b);                          // a named backend (strict)
+```
+
+The options are `conv_options<D>` (`conv1d_options`, `conv2d_options`, `conv3d_options`): `stride`, `padding` and `dilation` hold one value per spatial dimension, `groups` is one number (`groups == C_in == C_out` is a depthwise convolution). The output extent is `(in + 2·padding − dilation·(kernel − 1) − 1) / stride + 1`. Wrong ranks, channel counts, groups, stride or dilation below 1, and a padded input smaller than the dilated kernel are reported with codes 420–426.
+
+Backend selection works as for `matmul`, for the forward pass and for both gradients:
+
+| Selector | Convolution |
+|---|---|
+| `backend::automatic` | oneDNN for `float`, then BLAS for `float` and `double` (each only when compiled in, enabled and the problem has at least `backend::onednn_min_conv_work` / `backend::blas_min_conv_work` multiply-adds), then native |
+| `backend::native` | Direct kernels, parallel over output channels; any element type with `+` and `*` |
+| `backend::blas` | im2col + one `gemm` per sample and group (`float`, `double`); needs memory for the unfolded input |
+| `backend::onednn` | oneDNN convolution with its preferred memory format (`float`); primitives are cached per thread and shape |
+| `backend::eigen`, `backend::lapack` | Report an error: they have no convolution |
+
+`backend::enable_onednn(false)` and `backend::enable_blas(false)` steer `automatic` at run time, and `backend::last_used()` tells which backend ran. The gradients are plain tensors: the backward pass of a convolution is not itself differentiable.
 
 ### Backend Configuration
 

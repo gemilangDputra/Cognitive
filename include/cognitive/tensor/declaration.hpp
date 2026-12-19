@@ -44,11 +44,15 @@
  *   copy.hpp              copy, detach
  *   autograd_api.hpp      requires_grad, grad, backward
  *   diag.hpp              diag, diagonal, eye with a diagonal offset
+ *   join.hpp              cat, stack (and cat_, stack_)
  *   inplace_views.hpp     transpose_, permute_, slice_, ... (the handle becomes the view)
  *   (ops/)                matmul, reductions, operators, element-wise math, in-place math
  */
 
 namespace cognitive {
+    namespace detail {
+        struct join_access;
+    }
     namespace autograd {
         struct access;
     }
@@ -282,6 +286,19 @@ namespace cognitive {
         /// Same elements, cut from the graph (no gradient tracking).
         tensor detach() const;
 
+        // ---- joins (join.hpp): new tensor, new storage, autograd-aware ---
+        // `a.cat(b, dim)` is `cat({a, b}, dim)`: `*this` first, then `others`, in that order.
+        // Every one is also a free function (`cognitive::cat(list, dim)`), and the in-place form
+        // (`cat_`, `stack_`) is at the end of the class.
+        /// Joins along the existing dimension `dim`; the shapes may differ only there. Negative `dim` allowed.
+        tensor cat(const tensor& other, std::ptrdiff_t dim = 0) const;
+        tensor cat(std::span<const tensor> others, std::ptrdiff_t dim = 0) const;
+        tensor cat(std::initializer_list<tensor> others, std::ptrdiff_t dim = 0) const;
+        /// Joins along a new dimension inserted at `dim` (`0..ndim`, negative counts from the end); the shapes must be equal.
+        tensor stack(const tensor& other, std::ptrdiff_t dim = 0) const;
+        tensor stack(std::span<const tensor> others, std::ptrdiff_t dim = 0) const;
+        tensor stack(std::initializer_list<tensor> others, std::ptrdiff_t dim = 0) const;
+
         // ---- autograd (autograd_api.hpp) -------------------------------
         /// True if this tensor takes part in gradient tracking.
         bool requires_grad() const noexcept { return grad_fn_ != nullptr; }
@@ -400,6 +417,20 @@ namespace cognitive {
         tensor& reshape_(std::initializer_list<std::ptrdiff_t> shape);
         tensor& flatten_(std::ptrdiff_t start_dim = 0, std::ptrdiff_t end_dim = -1);
         tensor& diagonal_(std::ptrdiff_t k = 0);
+        tensor& broadcast_to_(const shape_t& target);
+        /// The handle becomes read-only (`t = t.as_const()`).
+        tensor& as_const_();
+        /// The handle is cut from the graph (`t = t.detach()`): it keeps the storage and loses its gradient tracking.
+        tensor& detach_();
+
+        // Joins are not views: the result has new storage, and the handle is replaced by it
+        // (`t.cat_(u, 0)` is `t = t.cat(u, 0)`). Other handles on the old storage are unaffected.
+        tensor& cat_(const tensor& other, std::ptrdiff_t dim = 0);
+        tensor& cat_(std::span<const tensor> others, std::ptrdiff_t dim = 0);
+        tensor& cat_(std::initializer_list<tensor> others, std::ptrdiff_t dim = 0);
+        tensor& stack_(const tensor& other, std::ptrdiff_t dim = 0);
+        tensor& stack_(std::span<const tensor> others, std::ptrdiff_t dim = 0);
+        tensor& stack_(std::initializer_list<tensor> others, std::ptrdiff_t dim = 0);
 
         // ---- element-wise math (ops/unary_math.hpp, pairwise.hpp, clamp.hpp) ----
         // New tensor, autograd-aware. Every one is also a free function (`cognitive::abs(t)`),
@@ -513,6 +544,7 @@ namespace cognitive {
 
     private:
         friend struct autograd::access;
+        friend struct detail::join_access;
 
         /// A tensor over an existing storage with the given geometry.
         tensor(std::shared_ptr<memory::storage<T>> data, geometry geo, cognitive::layout lay, bool read_only);

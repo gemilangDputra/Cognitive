@@ -6,6 +6,7 @@
 #include <span>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #include <cstdint>
 
@@ -31,7 +32,7 @@
  * Reductions: `sum mean max min all any`. Views: `transpose permute select
  * unsqueeze squeeze expand broadcast_to reshape flatten diagonal view` (they
  * keep the writability of their argument: a view of a non-const tensor stays
- * writable). Copies: `copy detach`. Factories: `eye<T>(n)`, `diag(v, k)`.
+ * writable). Joins: `cat stack`. Copies: `copy detach`. Factories: `eye<T>(n)`, `diag(v, k)`.
  * `matmul`, `dot`, `add`, `maximum`, `clamp`, `abs`, ... are declared next to
  * their implementation and also take a backend (`matmul<backend::blas>(a, b)`).
  *
@@ -138,6 +139,30 @@ namespace cognitive {
     tensor<T> copy(const tensor<T>& t) { return t.copy(); }
     template<typename T>
     tensor<T> detach(const tensor<T>& t) { return t.detach(); }
+
+    // ---- joins (new storage, autograd-aware) -------------------------------------
+    // `cat` joins along an existing dimension, `stack` along a new one. The list may be a span, a vector
+    // or a braced list: `cat({a, b}, 1)`, `stack(parts, 0)`. Members: `a.cat(b, 1)`, `a.stack(b, 0)`.
+    template<typename T>
+    tensor<T> cat(std::span<const tensor<T>> parts, std::ptrdiff_t dim = 0) { return detail::join<T>(parts, dim, false, "cat()"); }
+    template<typename T>
+    tensor<T> cat(const std::vector<tensor<T>>& parts, std::ptrdiff_t dim = 0) {
+        return detail::join<T>(std::span<const tensor<T>>(parts), dim, false, "cat()");
+    }
+    template<typename T>
+    tensor<T> cat(std::initializer_list<tensor<T>> parts, std::ptrdiff_t dim = 0) {
+        return detail::join<T>(std::span<const tensor<T>>(parts.begin(), parts.size()), dim, false, "cat()");
+    }
+    template<typename T>
+    tensor<T> stack(std::span<const tensor<T>> parts, std::ptrdiff_t dim = 0) { return detail::join<T>(parts, dim, true, "stack()"); }
+    template<typename T>
+    tensor<T> stack(const std::vector<tensor<T>>& parts, std::ptrdiff_t dim = 0) {
+        return detail::join<T>(std::span<const tensor<T>>(parts), dim, true, "stack()");
+    }
+    template<typename T>
+    tensor<T> stack(std::initializer_list<tensor<T>> parts, std::ptrdiff_t dim = 0) {
+        return detail::join<T>(std::span<const tensor<T>>(parts.begin(), parts.size()), dim, true, "stack()");
+    }
 
     // ---- factories --------------------------------------------------------------
     /// `eye<float>(3)`, `eye<float>(3, 4, 1)`: ones on the `k`-th diagonal.

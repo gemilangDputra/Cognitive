@@ -7,7 +7,8 @@
 /**
  * @file inplace_views.hpp
  * @brief `transpose_`, `permute_`, `slice_`, `select_`, `unsqueeze_`, `squeeze_`,
- *        `expand_`, `reshape_`, `flatten_`, `diagonal_`.
+ *        `expand_`, `broadcast_to_`, `reshape_`, `flatten_`, `diagonal_`, `as_const_`, `detach_`,
+ *        (the in-place joins `cat_`, `stack_` are in join.hpp).
  *
  * A tensor is a handle (geometry + shared storage), so the in-place form of a
  * view operation replaces the geometry of *this* handle and nothing else:
@@ -46,4 +47,11 @@ namespace cognitive {
     tensor<T>& tensor<T>::flatten_(std::ptrdiff_t start_dim, std::ptrdiff_t end_dim) { return *this = flatten(start_dim, end_dim); }
     template<typename T>
     tensor<T>& tensor<T>::diagonal_(std::ptrdiff_t k) { return *this = diagonal(k); }
+    template<typename T>
+    tensor<T>& tensor<T>::broadcast_to_(const shape_t& target) { return *this = expand(target); }
+    template<typename T>
+    tensor<T>& tensor<T>::as_const_() { return *this = as_const(); }
+    template<typename T>
+    tensor<T>& tensor<T>::detach_() { return *this = detach(); }
+
 }

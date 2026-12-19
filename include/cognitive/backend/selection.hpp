@@ -72,7 +72,7 @@ namespace cognitive::backend {
     }
 
     /// Which backend ran the last backend-dispatched operation on this thread
-    /// (matmul, dot, element-wise binary/unary/pow, linalg, in-place axpy/scal). For tests and diagnostics.
+    /// (matmul, dot, element-wise binary/unary/pow, linalg, in-place axpy/scal, conv1d/2d/3d). For tests and diagnostics.
     inline kind& last_used() noexcept {
         thread_local kind k = kind::none;
         return k;

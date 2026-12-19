@@ -20,8 +20,12 @@ int main() {
     auto test  = make_blobs(50, 0.6f, 2);
 
     // 1. Model: urutan layer. T diambil dari layer pertama.
-    nn::sequential model{nn::linear<float>(2, 16), nn::relu<float>{},
-                         nn::linear<float>(16, 5), nn::softmax<float>(0)};
+    nn::sequential model{
+        nn::linear<float>(2, 16),
+        nn::relu<float>{},
+        nn::linear<float>(16, 5),
+        nn::softmax<float>(0)
+    };
 
     // 2. Loss: kelas ada di baris (dimensi 0), jadi reduksi di dimensi 0.
     auto loss = [](const tensor<float>& p, const tensor<float>& t) {
@@ -29,7 +33,11 @@ int main() {
     };
 
     // 3. Optimizer: learning rate 0.1, momentum 0.9.
-    optimizer::sgd<float> opt(optimizer::sgd_config<float>{0.1f, 0.9f});
+    optimizer::sgd<float> opt(
+    optimizer::sgd_config<float>{
+        .learning_rate=0.1f, 
+        .momentum=0.9f
+    });
 
     // 4. Trainer: mendaftarkan parameter model ke optimizer saat dibuat.
     nn::trainer trainer(model, loss, opt);

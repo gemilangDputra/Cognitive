@@ -11,9 +11,9 @@
  *
  *   backend::automatic   the default: the best compiled-in backend that can take the call
  *   backend::native      the built-in kernels (always available, any element type)
- *   backend::blas        CBLAS: gemm / gemv / dot / axpy / scal   (float, double)
- *   backend::onednn      oneDNN: matmul, binary, eltwise          (float)
- *   backend::eigen       Eigen: element-wise ops, matmul, linalg  (float, double)
+ *   backend::blas        CBLAS: gemm / gemv / dot / axpy / scal; convolution as im2col + gemm   (float, double)
+ *   backend::onednn      oneDNN: matmul, binary, eltwise, convolution (forward and backward)    (float)
+ *   backend::eigen       Eigen: element-wise ops, matmul, linalg  (float, double); no convolution
  *   backend::lapack      LAPACK: solve / inv / det / svd          (float, double)
  *
  * An explicit backend is strict: if it is not compiled in, or cannot take the

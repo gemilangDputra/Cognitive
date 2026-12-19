@@ -13,7 +13,8 @@
  */
 
 namespace cognitive {
-    /// Copies the elements of `source` (same shape) into this fresh, unshared tensor.
+    /// Copies the elements of `source` (same shape) into this tensor: a fresh one (`copy`) or a writable view
+    /// of one that nothing else reads or writes meanwhile (`cat`, `stack` fill slices of their result).
     template<typename T>
     void tensor<T>::copy_elements_from(const tensor& source) {
         if (size_ == 0) return;
@@ -23,7 +24,7 @@ namespace cognitive {
         const T* in = in_access.data();
         T* out = out_access.data();
 
-        if (source.layout() == layout_ && properties::is_contiguous(source)) {
+        if (source.layout() == layout_ && properties::is_contiguous(source) && properties::is_contiguous(*this)) {
             std::copy_n(in + source.offset(), size_, out + geo_.offset);   // one flat copy
         } else {
             detail::for_each_offset(geo_.shape, [&](std::size_t from, std::size_t to) { out[to] = in[from]; },

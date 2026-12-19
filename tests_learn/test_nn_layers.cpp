@@ -1,4 +1,6 @@
 #include <cognitive_learn/nn/layers/linear.hpp>
+#include <cognitive_learn/nn/layers/flatten.hpp>
+#include <cognitive_learn/nn/layout.hpp>
 #include <cognitive_learn/nn/layers/relu.hpp>
 #include <cognitive_learn/nn/layers/sigmoid.hpp>
 #include <cognitive_learn/nn/layers/tanh.hpp>
@@ -9,6 +11,7 @@
 #include <cstdio>
 #include <vector>
 #include <concepts>
+#include <stdexcept>
 
 using cognitive::tensor;
 namespace nn = cognitive::learn::nn;
@@ -73,6 +76,46 @@ int main() {
     CHECK(model.layer<1>().parameters().empty());   // relu has no parameters
     CHECK(model.layer<0>().parameters().size() == 2);
     static_assert(std::same_as<typename decltype(model)::value_type, float>);
+
+    // batch_first linear: x {batch, in} -> {batch, out}, y[n, o] = b[o] + sum_j W[o, j] * x[n, j]
+    {
+        nn::linear<float> row(3, 2, nn::batch_layout::batch_first);
+        CHECK(nn::linear<float>(3, 2).layout() == nn::batch_layout::columns);
+        CHECK(row.layout() == nn::batch_layout::batch_first);
+        auto pr = row.parameters();
+        CHECK(pr[0]->shape() == (cognitive::shape_t{2, 3}));
+        CHECK(pr[1]->shape() == (cognitive::shape_t{2}));
+
+        const std::vector<float> xv{1, 2, 3, 0, 1, 0, -1, 0.5f, 2, 3, 3, 3};
+        tensor<float> xr = tensor<float>::from_flat(cognitive::shape_t{4, 3}, xv);
+        tensor<float> yr = row(xr);
+        CHECK(yr.shape() == (cognitive::shape_t{4, 2}));
+        for (std::size_t n = 0; n < 4; ++n)
+            for (std::size_t o = 0; o < 2; ++o) {
+                float expect = pr[1]->at({o});
+                for (std::size_t j = 0; j < 3; ++j) expect += pr[0]->at({o, j}) * xv[n * 3 + j];
+                CHECK(near(yr.at({n, o}), expect));
+            }
+
+        // one sample without a batch dimension, and the gradient of the weight
+        CHECK(row(tensor<float>::from_flat(cognitive::shape_t{3}, std::vector<float>{1, 2, 3})).shape() == (cognitive::shape_t{2}));
+        yr.sum().backward();
+        CHECK(pr[0]->grad().has_value() && pr[1]->grad().has_value());
+        CHECK(near(pr[1]->grad()->at({0}), 4.0f));                   // d sum / d b = batch size
+
+        // a wrong feature count is rejected
+        bool threw = false;
+        try { row(tensor<float>::from_flat(cognitive::shape_t{4, 5}, std::vector<float>(20, 1.0f))); } catch (const std::invalid_argument&) { threw = true; }
+        CHECK(threw);
+    }
+
+    // flatten keeps the batch and merges the rest; 2-d and 1-d pass through
+    {
+        tensor<float> x4 = tensor<float>::from_flat(cognitive::shape_t{2, 3, 2, 2}, std::vector<float>(24, 1.0f));
+        CHECK(nn::flatten<float>{}(x4).shape() == (cognitive::shape_t{2, 12}));
+        CHECK(nn::flatten<float>{}(tensor<float>::from_flat(cognitive::shape_t{2, 5}, std::vector<float>(10, 1.0f))).shape() == (cognitive::shape_t{2, 5}));
+        CHECK(nn::flatten<float>{}.parameters().empty());
+    }
 
     std::printf(failures == 0 ? "all layer checks passed\n" : "%d check(s) failed\n", failures);
     return failures == 0 ? 0 : 1;

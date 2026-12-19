@@ -23,10 +23,23 @@
  *     auto m = trainer.evaluate(samples, 8);       // m.loss, m.accuracy
  *     int label = trainer.predict(samples[0].input);
  *
- * Data layout: columns are samples. A sample has `input` {features, 1} and `target` {classes, 1}
- * (one-hot for classification). A mini-batch stacks them into {features, n} and {classes, n}.
- * The loss receives {classes, n} tensors, so a class-wise loss must reduce over dimension 0,
- * e.g. `categorical_cross_entropy(p, t, reduction::mean, 0)`. The default -1 is for {batch, classes}.
+ * Data layout, set by the last constructor argument (`nn::batch_layout`, see nn/layout.hpp):
+ *
+ *   columns (default)  A sample has `input` {features, 1} and `target` {classes, 1} (one-hot for
+ *                      classification). A mini-batch stacks them into {features, n} and {classes, n}.
+ *                      The loss receives {classes, n} tensors, so a class-wise loss must reduce over
+ *                      dimension 0, e.g. `categorical_cross_entropy(p, t, reduction::mean, 0)`.
+ *   batch_first        A sample has `input` {features...} (any rank, no batch dimension, e.g. {C, H, W})
+ *                      and `target` {classes}. A mini-batch stacks them along a new dimension 0 into
+ *                      {n, features...} and {n, classes}. The loss receives {n, classes} tensors, so the
+ *                      default dimension -1 of `categorical_cross_entropy` is the right one. This is the
+ *                      layout of the convolution layers:
+ *
+ *     nn::sequential model{nn::conv2d<float>(1, 4, 3), nn::relu<float>{}, nn::flatten<float>{},
+ *                          nn::linear<float>(4 * 6 * 6, 2, nn::batch_layout::batch_first), nn::softmax<float>(-1)};
+ *     nn::trainer trainer(model, loss, opt, nn::batch_layout::batch_first);
+ *
+ * The model must be built for the same layout as the trainer; this is not checked.
  *
  * The trainer registers the model's parameters with the optimizer when it is constructed, so the
  * optimizer must not already hold them.
@@ -37,6 +50,8 @@
 #include <cognitive/log/report.hpp>           // log::raise, log::warn
 #include <cognitive/properties/is_number_like.hpp>
 #include <cognitive/tensor/tensor.hpp>
+#include <cognitive/ops/functional.hpp>      // stack
+#include <cognitive_learn/nn/layout.hpp>
 #include <cognitive_learn/nn/module.hpp>
 
 #include <algorithm>
@@ -49,14 +64,16 @@
 #include <vector>
 
 namespace cognitive::learn::nn {
-    /// One training example: `input` {features, 1}, `target` {classes, 1}.
+    /// One training example. `columns`: `input` {features, 1}, `target` {classes, 1}.
+    /// `batch_first`: `input` {features...} (no batch dimension), `target` {classes}.
     template<class T>
     struct sample {
         tensor<T> input;
         tensor<T> target;
     };
 
-    /// Several samples stacked as columns: `input` {features, n}, `target` {classes, n}.
+    /// Several samples stacked. `columns`: `input` {features, n}, `target` {classes, n}.
+    /// `batch_first`: `input` {n, features...}, `target` {n, classes}.
     template<class T>
     struct mini_batch {
         tensor<T> input;
@@ -101,8 +118,9 @@ namespace cognitive::learn::nn {
         };
 
         /// Keeps references to `model` and `optimizer`, and copies `loss`.
-        trainer(Model& model, Loss loss, Opt& optimizer)
-            : model_(model), loss_(std::move(loss)), opt_(optimizer) {
+        /// `layout` says how samples are stacked into a batch; the model must expect the same one.
+        trainer(Model& model, Loss loss, Opt& optimizer, batch_layout layout = batch_layout::columns)
+            : model_(model), loss_(std::move(loss)), opt_(optimizer), layout_(layout) {
             for (tensor<T>* p : model_.parameters()) opt_.add_param(*p);
         }
 
@@ -145,11 +163,16 @@ namespace cognitive::learn::nn {
             return epoch_losses;
         }
 
-        /// Class index with the highest output score for one input {features, 1}.
+        /// Class index with the highest output score for one input:
+        /// {features, 1} for `columns`, {features...} (no batch dimension) for `batch_first`.
         int predict(const tensor<T>& input) {
             autograd::no_grad_guard no_grad;
-            tensor<T> output = model_(input);
-            return static_cast<int>(argmax_of_column(output, 0));
+            if (layout_ == batch_layout::columns) {
+                tensor<T> output = model_(input);
+                return static_cast<int>(argmax_of_sample(output, 0));
+            }
+            tensor<T> output = model_(input.unsqueeze(0));   // a batch of one: {1, features...}
+            return static_cast<int>(argmax_of_sample(output, 0));
         }
 
         /// Mean loss and accuracy over `data`, computed in mini-batches without building the autograd graph.
@@ -169,7 +192,7 @@ namespace cognitive::learn::nn {
                 tensor<T> prediction = model_(b.input);
                 m.loss += static_cast<double>(loss_(prediction, b.target).item()) * static_cast<double>(end - begin);
                 for (std::size_t j = 0; j < end - begin; ++j) {
-                    if (argmax_of_column(prediction, j) == argmax_of_column(b.target, j)) ++correct;
+                    if (argmax_of_sample(prediction, j) == argmax_of_sample(b.target, j)) ++correct;
                 }
             }
             m.loss /= static_cast<double>(data.size());
@@ -177,9 +200,21 @@ namespace cognitive::learn::nn {
             return m;
         }
 
-        /// Stacks the samples `order[begin..end)` as columns of one mini-batch.
+        /// Stacks the samples `order[begin..end)` into one mini-batch, as columns or along a new first
+        /// dimension, depending on the layout.
         mini_batch<T> batch(const std::vector<sample<T>>& data, const std::vector<std::size_t>& order,
                             std::size_t begin, std::size_t end) const {
+            return layout_ == batch_layout::columns ? batch_columns(data, order, begin, end)
+                                                    : batch_rows(data, order, begin, end);
+        }
+
+        /// The layout this trainer stacks batches in.
+        batch_layout layout() const noexcept { return layout_; }
+
+        private:
+        /// `columns`: {features, n} samples as columns, {features, 1} each.
+        mini_batch<T> batch_columns(const std::vector<sample<T>>& data, const std::vector<std::size_t>& order,
+                                    std::size_t begin, std::size_t end) const {
             const std::size_t n = end - begin;
             const std::size_t features = data[order[begin]].input.shape()[0];
             const std::size_t classes = data[order[begin]].target.shape()[0];
@@ -201,13 +236,38 @@ namespace cognitive::learn::nn {
                                  tensor<T>::from_flat(shape_t{classes, n}, y)};
         }
 
-        private:
-        /// Row index of the largest value in column `col` of a {rows, cols} tensor.
-        static std::size_t argmax_of_column(const tensor<T>& m, std::size_t col) {
-            const std::size_t rows = m.shape()[0];
+        /// `batch_first`: every sample has the shape of the first one, and they are stacked along a new dimension 0.
+        mini_batch<T> batch_rows(const std::vector<sample<T>>& data, const std::vector<std::size_t>& order,
+                                 std::size_t begin, std::size_t end) const {
+            const shape_t input_shape = data[order[begin]].input.shape();
+            const shape_t target_shape = data[order[begin]].target.shape();
+
+            std::vector<tensor<T>> inputs;
+            std::vector<tensor<T>> targets;
+            inputs.reserve(end - begin);
+            targets.reserve(end - begin);
+            for (std::size_t j = begin; j < end; ++j) {
+                const sample<T>& s = data[order[j]];
+                if (s.input.shape() != input_shape || s.target.shape() != target_shape) {
+                    log::raise<log::code::trainer_sample_shape>(
+                        "trainer::batch()", order[j], shape_text(s.input.shape()), shape_text(s.target.shape()),
+                        shape_text(input_shape), shape_text(target_shape));
+                }
+                inputs.push_back(s.input);
+                targets.push_back(s.target);
+            }
+            return mini_batch<T>{cognitive::stack(inputs, 0), cognitive::stack(targets, 0)};
+        }
+
+        /// Index of the largest class score of sample `j` of a 2-d tensor: down column `j` of {classes, n}
+        /// for `columns`, along row `j` of {n, classes} for `batch_first`.
+        std::size_t argmax_of_sample(const tensor<T>& m, std::size_t j) const {
+            const bool by_column = layout_ == batch_layout::columns;
+            const std::size_t classes = by_column ? m.shape()[0] : m.shape()[1];
+            const auto score = [&](std::size_t c) { return by_column ? m.at({c, j}) : m.at({j, c}); };
             std::size_t best = 0;
-            for (std::size_t r = 1; r < rows; ++r) {
-                if (m.at({r, col}) > m.at({best, col})) best = r;
+            for (std::size_t c = 1; c < classes; ++c) {
+                if (score(c) > score(best)) best = c;
             }
             return best;
         }
@@ -215,10 +275,14 @@ namespace cognitive::learn::nn {
         Model& model_;
         Loss loss_;
         Opt& opt_;
+        batch_layout layout_;
         std::size_t steps_ = 0;
     };
 
     /// `trainer(model, loss, opt)` takes its element type from the model.
     template<class Model, class Loss, class Opt>
     trainer(Model&, Loss, Opt&) -> trainer<typename Model::value_type, Model, Loss, Opt>;
+
+    template<class Model, class Loss, class Opt>
+    trainer(Model&, Loss, Opt&, batch_layout) -> trainer<typename Model::value_type, Model, Loss, Opt>;
 }

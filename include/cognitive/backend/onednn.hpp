@@ -1,15 +1,7 @@
 #pragma once
 
-#include <algorithm>
 #include <concepts>
-#include <cstddef>
-#include <cstdint>
 #include <cstring>
-#include <optional>
-#include <new>
-#include <string>
-#include <unordered_map>
-#include <utility>
 
 #include <cognitive/backend/algorithms.hpp>
 #include <cognitive/backend/selection.hpp>

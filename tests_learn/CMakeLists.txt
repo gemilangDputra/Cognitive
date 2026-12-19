@@ -1,10 +1,16 @@
 # Tests of the cognitive_learn module, apart from the core tests (tests/).
 # Built with -DCOGNITIVE_USE_LEARN=ON -DCOGNITIVE_BUILD_LEARN_TESTS=ON. Run only these with:
-#   ctest --test-dir build -R learn
+#   ctest --test-dir build/Release -R "learn|optimizer|nn_"
 # To add a test: create test_<name>.cpp here and add <name> to the list.
 set(COGNITIVE_LEARN_TESTS
     learn_activation
     learn_text
+    learn_loss
+    optimizer
+    nn_layers
+    nn_trainer
+    nn_conv1d
+    nn_conv_nd
 )
 
 foreach(name IN LISTS COGNITIVE_LEARN_TESTS)
