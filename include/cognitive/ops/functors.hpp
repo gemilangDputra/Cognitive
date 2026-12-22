@@ -5,6 +5,7 @@
 
 #include <cognitive/backend/algorithms.hpp>
 #include <cognitive/ops/checked.hpp>
+#include <cognitive/properties/numeric_traits.hpp>
 
 /**
  * @file functors.hpp
@@ -105,10 +106,8 @@ namespace cognitive::functor {
         static constexpr backend::binary_alg alg = backend::binary_alg::max;
         static constexpr bool commutative = true;
         template<class T> T operator()(const T& x, const T& y) const {
-            if constexpr (std::numeric_limits<T>::has_quiet_NaN) {
-                if (x != x) return x;
-                if (y != y) return y;
-            }
+            if (properties::is_nan(x)) return x;
+            if (properties::is_nan(y)) return y;
             return x < y ? y : x;
         }
     };
@@ -118,10 +117,8 @@ namespace cognitive::functor {
         static constexpr backend::binary_alg alg = backend::binary_alg::min;
         static constexpr bool commutative = true;
         template<class T> T operator()(const T& x, const T& y) const {
-            if constexpr (std::numeric_limits<T>::has_quiet_NaN) {
-                if (x != x) return x;
-                if (y != y) return y;
-            }
+            if (properties::is_nan(x)) return x;
+            if (properties::is_nan(y)) return y;
             return y < x ? y : x;
         }
     };

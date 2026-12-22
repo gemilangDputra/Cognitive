@@ -15,6 +15,10 @@
 #include <cognitive/log/report.hpp>
 #include <cognitive/shape/validate.hpp>
 #include <cognitive/tensor/declaration.hpp>
+#include <cognitive/tensor/constructors.hpp>
+#include <cognitive/tensor/factories.hpp>
+#include <cognitive/tensor/views.hpp>
+#include <cognitive/tensor/copy.hpp>
 
 /**
  * @file join.hpp

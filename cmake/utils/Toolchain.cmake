@@ -30,15 +30,30 @@ function(cognitive_add_dev_flags)
     endif()
 
     if(COGNITIVE_SANITIZER)
-        if(NOT COGNITIVE_SANITIZER MATCHES "^(address|thread|undefined)$")
+        # Accept a list: "address,undefined" (commas) or "address;undefined" (CMake list).
+        string(REPLACE "," ";" _san_list "${COGNITIVE_SANITIZER}")
+
+        set(_san_allowed address thread undefined)
+        foreach(_san IN LISTS _san_list)
+            if(NOT _san IN_LIST _san_allowed)
+                cognitive_log(FATAL_ERROR DEVELOP 003
+                    "sanitizer=${_san}" "reason=address, thread, undefined")
+                return()
+            endif()
+        endforeach()
+
+        # address and thread cannot be used together (the compiler rejects it too).
+        if("address" IN_LIST _san_list AND "thread" IN_LIST _san_list)
             cognitive_log(FATAL_ERROR DEVELOP 003
-                "sanitizer=${COGNITIVE_SANITIZER}" "reason=address, thread, undefined")
+                "sanitizer=address,thread" "reason=address and thread cannot be combined")
             return()
         endif()
+
+        string(REPLACE ";" "," _san_flag "${_san_list}")
         target_compile_options(cognitive_dev_flags INTERFACE
-            -fsanitize=${COGNITIVE_SANITIZER} -fno-omit-frame-pointer)
+            -fsanitize=${_san_flag} -fno-omit-frame-pointer)
         target_link_options(cognitive_dev_flags INTERFACE
-            -fsanitize=${COGNITIVE_SANITIZER})
-        cognitive_log(INFO DEVELOP 002 "sanitizer=${COGNITIVE_SANITIZER}")
+            -fsanitize=${_san_flag})
+        cognitive_log(INFO DEVELOP 002 "sanitizer=${_san_flag}")
     endif()
 endfunction()

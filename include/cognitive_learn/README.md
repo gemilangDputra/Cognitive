@@ -11,6 +11,7 @@ the autograd engine's job, so no layer writes its own gradient.
 - [Quick start](#quick-start)
 - [Concepts](#concepts)
 - [Layers and containers](#layers-and-containers)
+- [Functional](#functional)
 - [Activations](#activations)
 - [Losses](#losses)
 - [Optimisers](#optimisers)
@@ -140,28 +141,36 @@ The class is the index of the largest output, counted from 0. `x = 1.5` is close
 | `columns` (default) | `{features, 1}` | `{features, n}` | 0 |
 | `batch_first` | `{features...}` | `{n, features...}` | last (-1) |
 
-`nn::linear` and `nn::trainer` take the layout as their last constructor argument, and the convolution layers always work batch first. Every layer and the trainer of one model must use the same value. The losses and `softmax` take the class dimension explicitly. See `nn/layout.hpp`.
+`nn::linear`, `nn::layer_norm`, `nn::batch_norm` and `nn::trainer` take the layout as a constructor argument, and the convolution layers always work batch first. Every layer and the trainer of one model must use the same value. The losses and `softmax` take the class dimension explicitly. See `nn/layout.hpp`.
 
-**Modules.** A module is a type with `forward(const tensor<T>&)` and `collect_parameters(...)`. Anything that meets that contract works in `sequential` and the trainer, and no base class is required.
+**Modules.** A module is a type with `forward(const tensor<T>&)` and `collect_parameters(...)`. Anything that meets that contract works in `sequential` and the trainer. The layers of `nn::` derive from `nn::module<Derived, T>`, which adds `operator()`, `parameters()` and the training mode.
+
+**Training and evaluation modes.** A module starts in training mode. `layer.train()`, `layer.train(false)` and `layer.eval()` change it, and `nn::sequential` passes the change to every layer. `nn::dropout` and `nn::batch_norm` read it. The trainer switches its model itself: training mode in `fit` and `update`, evaluation mode in `predict` and `evaluate`, and it puts the previous mode back afterwards.
+
+**Layers and functional.** Every new operation comes in two forms. `learn::functional::xxx(...)` is a plain function that takes all its inputs (parameters and running statistics included). `nn::xxx<T>` is the layer: it derives from `nn::module`, owns its parameters, and calls the function. See [Functional](#functional).
 
 **Autograd.** Layers only describe the forward computation. `loss.backward()` fills in the gradients of every parameter with `requires_grad`, and the optimiser's `step()` uses them. See the [core autograd section](../../README.md#autograd).
 
-**Errors.** Problems are reported through the core log system with a stable code (1001–1028 for this module; the convolution layers also report the core codes 420–426). A message has the form `Cognitive Error in <place>() due to ...`.
+**Errors.** Problems are reported through the core log system with a stable code (1001–1040 for this module; the convolution layers also report the core codes 420–426). A message has the form `Cognitive Error in <place>() due to ...`.
 
 ## Layers and containers
 
 | Name | Shape | Notes |
 |---|---|---|
 | `nn::linear<T>(in, out, layout = columns)` | `{in, n}` → `{out, n}`; with `batch_first`, `{n, in}` → `{n, out}` | Weight `{out, in}`, bias `{out, 1}` (`columns`) or `{out}` (`batch_first`). Initialised with `randn / sqrt(in)` |
-| `nn::flatten<T>` | `{n, ...}` → `{n, ...}` merged | `{N, C, H, W}` → `{N, C·H·W}`, to go from a convolution to `linear` |
+| `nn::flatten<T>(start_dim = 1, end_dim = -1)` | `{n, ...}` → `{n, ...}` merged | `{N, C, H, W}` → `{N, C·H·W}`, to go from a convolution to `linear`. Dimensions `start_dim..end_dim` are merged |
+| `nn::embedding<T>(num, dim, padding_idx = none)` | ids `{...}` → `{..., dim}` | Ids are whole numbers in a `tensor<T>` (what the tokenizer gives); `lookup(ids)` takes other number types. Weight `{num, dim}`, `randn`. The padding row is zero and gets no gradient |
+| `nn::dropout<T>(p = 0.5)` | any | Training mode: zeroes with probability `p`, scales the rest by `1/(1-p)`. Evaluation mode: identity |
+| `nn::layer_norm<T>(normalized_shape, eps = 1e-5, affine = true, layout = columns)` | `{..., shape}`; `columns`: `{features, n}` | Weight ones, bias zeros. `columns` normalizes dimension 0 (weight and bias `{features, 1}`) |
+| `nn::batch_norm<T>(features, eps = 1e-5, momentum = 0.1, affine = true, layout = columns)` | `{features, n}` or `{n, features, ...}` | Batch statistics in training mode, running statistics in evaluation mode. Channels are dimension 0 (`columns`) or 1 (`batch_first`). `running_mean()` and `running_var()` are buffers, not parameters |
 | `nn::relu<T>`, `nn::sigmoid<T>`, `nn::tanh<T>`, `nn::gelu<T>` | any | Stateless wrappers over the activations |
 | `nn::softmax<T>(dim = -1)` | any | Use `dim = 0` for `{classes, n}` |
-| `nn::conv1d<T>(in, out, kernel, stride = 1, padding = 0, dilation = 1, groups = 1)` | `{C, L}` or `{N, C, L}` | See [conv1d](#conv1d) |
+| `nn::conv1d<T, B = automatic>(in, out, kernel, stride = 1, padding = 0, dilation = 1, groups = 1)` | `{C, L}` or `{N, C, L}` | See [conv1d](#conv1d) |
 | `nn::conv2d<T>(in, out, kernel, stride = 1, padding = 0, dilation = 1, groups = 1)` | `{C, H, W}` or `{N, C, H, W}` | See [conv2d and conv3d](#conv2d-and-conv3d) |
 | `nn::conv3d<T>(...)` | `{C, D, H, W}` or `{N, C, D, H, W}` | Same arguments as `conv2d` |
 | `nn::sequential<T, Layers...>` | — | Runs layers in order. `T` is taken from the first layer. Every layer must use the same `T` |
 
-`sequential` exposes `forward`, `num_parameters()`, `layer<I>()` and `parameters()`.
+`sequential` exposes `forward`, `num_parameters()`, `layer<I>()`, `parameters()`, `train()` and `eval()`.
 
 ### conv1d
 
@@ -189,6 +198,20 @@ auto y = c(x);   // x {N, 3, H, W} -> y {N, 16, H_out, W_out}; x {3, H, W} works
 - Weights start as `randn / sqrt(fan_in)`, with `fan_in = in / groups · kernel volume`; the bias starts at zero.
 - They work batch first. To train them with the trainer, give it `batch_layout::batch_first` and put `nn::flatten` and a batch-first `nn::linear` after them (see [Convolution with the trainer](#convolution-with-the-trainer)).
 
+### Convolution backend
+
+The second template argument of the convolution layers is a backend selector, the same ones as the core ops (`cognitive::conv2d<backend::onednn>(x, w, b)`):
+
+```cpp
+namespace backend = cognitive::backend;
+nn::conv2d<float> a(3, 16, 3);                     // backend::automatic (the default): oneDNN, then BLAS, then native
+nn::conv2d<float, backend::native> b(3, 16, 3);    // always the built-in kernels
+nn::conv2d<float, backend::blas>   c(3, 16, 3);    // im2col + gemm (float, double)
+nn::conv2d<float, backend::onednn> d(3, 16, 3);    // oneDNN (float)
+```
+
+The selector applies to the forward pass and to both gradients. A named backend is strict: when it is not compiled in, or cannot take the call, the layer reports an error instead of running somewhere else (`eigen` and `lapack` have no convolution). `nn::conv_layer<D, T, B>` is the class, and `backend_type` names its selector. `backend::last_used()` tells which backend ran.
+
 ### Convolution with the trainer
 
 ```cpp
@@ -201,6 +224,33 @@ auto loss = [](const tensor<float>& p, const tensor<float>& t) {
 nn::trainer trainer(model, loss, opt, batch_layout::batch_first);
 // samples: input {1, 8, 8} (no batch dimension), target {2}
 ```
+
+## Functional
+
+`cognitive_learn/functional/` is the plain-function form of the layers: no object, no hidden state, everything passed in.
+
+```cpp
+#include <cognitive_learn/functional/functional.hpp>
+namespace F = cognitive::learn::functional;
+
+auto e = F::embedding(ids, table);                          // ids {N, L} -> {N, L, dim}; F::embedding(ids, table, padding_idx)
+auto d = F::dropout(x, 0.3, /*training=*/true);
+auto n = F::layer_norm(x, {16}, gamma, beta, 1e-5);         // the last dimensions; F::layer_norm(x, {16}) has no scale or shift
+auto b = F::batch_norm(x, running_mean, running_var, gamma, beta, /*training=*/true, 0.1, 1e-5, /*channel_dim=*/1);
+auto f = F::flatten(x, 1);
+auto c = F::conv2d(x, kernel, bias, /*stride=*/2, /*padding=*/1);   // x {N, C, H, W}; also conv1d and conv3d
+```
+
+| Function | Notes |
+|---|---|
+| `embedding(ids, weight, padding_idx = none)` | `ids` is a tensor of any number type holding whole numbers. An id outside `[0, rows)` is an error. Only `weight` has a gradient; rows read several times add up |
+| `dropout(x, p = 0.5, training = true)` | Returns `x` itself when not training or `p == 0`. The mask comes from the library random engine (`cognitive::random::seed`) |
+| `layer_norm(x, normalized_shape, [weight, bias,] eps = 1e-5)` | Biased variance; `weight` and `bias` have the shape `normalized_shape` |
+| `batch_norm(x, running_mean, running_var, [weight, bias,] training, momentum = 0.1, eps = 1e-5, channel_dim = 1)` | Training updates the running statistics in place (unbiased variance for the running one) and needs more than one value per channel. Evaluation reads them |
+| `flatten(x, start_dim = 0, end_dim = -1)` | Like `x.flatten(...)` |
+| `conv1d`, `conv2d`, `conv3d` `(x, weight, [bias,] stride = 1, padding = 0, dilation = 1, groups = 1)` | `stride`, `padding` and `dilation` are one number used in every spatial dimension. For one value per dimension pass a `conv_options<D>` instead: `conv2d(x, weight, bias, {.stride = {2, 1}, .padding = {1, 0}})`. The first template argument names a backend (`conv2d<backend::native>(...)`, strict, `automatic` by default). Same shapes, errors (420–426) and gradients as the core `cognitive::conv2d` |
+
+`functional.hpp` also repeats the activations (`F::relu`, `F::gelu`, `F::sigmoid`, `F::tanh`, `F::softmax`). Each header compiles on its own, for example `<cognitive_learn/functional/layer_norm.hpp>`.
 
 ## Activations
 
@@ -239,6 +289,40 @@ Each optimiser registers parameters with `add_param`, and `step()` updates them 
 | `optimizer::rmsprop<T>` | `rmsprop_config{learning_rate, alpha, eps}` | |
 
 The learning rate must be finite and greater than zero, otherwise the constructor reports `learning_rate_invalid`.
+
+### Saving and loading an optimiser
+
+Every optimiser has `save` and `load`, so training can stop and resume exactly where it stopped:
+
+```cpp
+opt.save("adam");                       // writes adam.copt
+
+optimizer::adam<float> resumed(optimizer::adam_config<float>{});
+resumed.add_param(w);                   // the same parameters, in the same order
+resumed.add_param(b);
+resumed.load("adam");                   // hyperparameters and state come back; "adam.copt" works too
+
+opt.save(stream);                       // any binary std::ostream / std::istream
+auto info = optimizer::inspect_copt("adam");   // optimiser, element type, hyperparameters, parameter count
+```
+
+A `.copt` file is made like a `.cten` file: a magic number (`43 4F 50 54`, "COPT"), then metadata, then data. Besides the state tensors it records *which optimiser* it belongs to, and the hyperparameters:
+
+| Part | Holds |
+|---|---|
+| Magic, version, flags | `COPT`, 1, 0 |
+| Optimiser | `"sgd"`, `"adam"` or `"rmsprop"` |
+| Element type | `"float32"`, `"float64"` |
+| Hyperparameters | by name: `learning_rate`, `momentum`; `beta1`, `beta2`, `eps`, `weight_decay`; `alpha`, `eps` |
+| Parameters | their number, then the state of each as named tensors (complete `.cten` records) |
+
+The state tensors are `velocity` for `sgd` with momentum, `m`, `v`, `b1_pow` and `b2_pow` for `adam`, and `square_avg` for `rmsprop`. The parameters themselves are not in the file: they belong to the model (see the [core README](../../README.md#save-and-load) for saving tensors).
+
+- **Same kind.** Loading a file saved from another kind of optimiser, or from another element type, raises `std::invalid_argument`. So does a different number of parameters, or a state whose shape does not match the parameter (`io_optimizer`, `io_dtype`, `io_mismatch`).
+- **The file wins.** The hyperparameters of the file replace those of the optimiser, so a fresh optimiser built with any config resumes with the saved one.
+- **All or nothing.** The file is read and checked first. When it does not fit, or is damaged or cut short (`std::runtime_error`), the optimiser keeps its hyperparameters and state.
+- **Positions, not names.** The state is matched to the parameters by the order of `add_param`. Add them in the same order as when saving.
+- **Your own optimiser.** Derive from `optimizer_base` as before and add `kind`, `visit_config`, `export_state` and `import_state` (described in `optimizer_base.hpp`).
 
 ## The trainer
 
@@ -291,15 +375,19 @@ ctest --test-dir build/Release --output-on-failure -R "learn|optimizer|nn_"
 | `learn_text` | tokenizer and engines |
 | `learn_loss` | loss functions and reductions |
 | `optimizer` | update rules of SGD, Adam and RMSprop |
+| `optimizer_io` | `.copt` files: exact bytes, resuming training for every optimiser, hyperparameters, files and streams, an optimiser of another kind, damaged input |
 | `nn_layers` | linear layer (both layouts), `flatten` and activation layers |
 | `nn_trainer` | training loop, evaluation, prediction, both layouts, a convolution model through the trainer |
 | `nn_conv1d` | `nn::conv1d` output against a reference implementation (stride, padding, batch), gradients, and invalid arguments |
 | `nn_conv_nd` | conv2d / conv3d layers: shapes, parity with the core ops, gradients, per-dimension options, groups, invalid arguments |
+| `learn_functional` | `functional::embedding`, `dropout`, `layer_norm`, `batch_norm`, `flatten`, `conv1d`, `conv2d`, `conv3d`: values, gradients against finite differences, modes, invalid arguments |
+| `nn_new_layers` | `nn::flatten`, `embedding`, `dropout`, `layer_norm`, `batch_norm`, the convolution backend selector, train / eval modes in `sequential` and the trainer |
 
 ## Limitations
 
 - **Experimental.** Interfaces may change between versions.
 - **Layout is not checked.** The layers and the trainer of one model must use the same `batch_layout`; a mismatch shows up as a shape error or a wrong result.
-- **No state saving.** There is no `save`, `load` or `state_dict` for models or optimisers yet.
-- **No training and evaluation modes.** Layers such as dropout are not included, so there is no mode switch.
+- **No model saving yet.** Optimisers have `save` and `load` (`.copt`). Models have no `state_dict` yet: a single tensor can be saved with `cognitive::save` (see the [core README](../../README.md#save-and-load)), for example each entry of `model.parameters()`, but the file does not record which layer it belongs to.
+- **Modes need `nn::module`.** `train()` / `eval()` reach layers that derive from `nn::module` (or have `train(bool)`). A custom layer without them stays in whatever mode it implements itself.
+- **Batch norm needs a real batch.** In training mode it needs more than one value per channel, so `trainer::update` with a batch of one sample reports an error.
 - **Tested environments.** The tests pass in the development environment. They have not been run on every platform.

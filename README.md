@@ -16,9 +16,10 @@ Performance comes from optional backends (**BLAS**, **oneDNN**, **Eigen**, **LAP
 - [Quick Example](#quick-example)
 - [Dependencies](#dependencies)
 - [Build](#build)
-  - [Build Script (build.sh)](BUILD.md)
+  - [Build Scripts (build.sh, build.bat)](BUILD.md)
 - [Backends: Native First, Accelerators Optional](#backends-native-first-accelerators-optional)
 - [Layout: One File, One Responsibility](#layout-one-file-one-responsibility)
+- [Save and Load](#save-and-load)
 - [The Tensor](#the-tensor)
 - [Arithmetic](#arithmetic)
 - [Element-wise Math](#element-wise-math)
@@ -210,7 +211,7 @@ This builds Cognitive with its native implementation and required dependencies.
 
 ### Build Script
 
-On Linux and macOS, `build.sh` wraps the CMake steps above: it configures into `build/Release` or `build/Debug`, installs or builds missing dependencies on request, and then builds. Examples:
+On Linux and macOS `build.sh`, and on Windows `build.bat`, wrap the CMake steps above: it configures into `build/Release` or `build/Debug`, installs or builds missing dependencies on request, and then builds. Examples:
 
 ```bash
 ./build.sh --release --try-install blas,eigen
@@ -500,7 +501,8 @@ include/cognitive/
 
   properties/           duck-typing concepts and type capabilities
 
-  io/                   print_option, formatting, operator<<
+  io/                   print_option, formatting, operator<<;
+                        save and load: binary, codec, codec_builtin, cten, save, load
 ```
 
 ### Architecture Principles
@@ -534,6 +536,71 @@ Alternatively:
 Other headers are the internal building blocks of the library.
 
 ---
+
+## Save and Load
+
+`save` writes a tensor to a `.cten` file, and `load<T>` reads it back.
+
+```cpp
+#include <cognitive/cognitive.hpp>   // or <cognitive/io/save.hpp> and <cognitive/io/load.hpp>
+
+cognitive::tensor<float> w = cognitive::tensor<float>::randn({3, 4});
+
+cognitive::save(w, "weights");                              // writes weights.cten
+auto a = cognitive::load<float>("weights");                 // reads weights.cten
+auto b = cognitive::load<float>("weights.cten");            // the same file
+auto c = cognitive::load<float>("weights", cognitive::layout::column_major);
+auto g = cognitive::load<float>("weights", cognitive::autograd::requires_grad);
+
+std::ostringstream out(std::ios::binary);                   // any binary stream works too
+cognitive::save(w, out);
+cognitive::io::cten_info info = cognitive::io::inspect("weights");   // type, shape and size, without the data
+```
+
+- **File name.** `.cten` is added unless the name already ends with it, in `save`, `load` and `inspect`. `"run.1"` is the file `run.1.cten`.
+- **What is saved.** The shape and every element in logical (row-major) order. Views, slices and column-major tensors save by their content, and a file does not remember the memory layout. Gradients are not saved; ask for them on load with `autograd::requires_grad`.
+- **Same type back.** The file records the name of its element type, and `load<T>` raises `std::invalid_argument` when it is not `T`'s. Nothing is converted.
+- **Errors.** A missing file, a file that is not a cten file, a newer format version, or damaged or cut-short data raises `std::runtime_error` (codes 1101–1106). A wrong element type raises `std::invalid_argument` (1107).
+- **Streams.** Records follow each other, so several tensors can be saved to one stream and loaded back in the same order.
+
+### The `.cten` format
+
+All integers are little-endian, so a file reads back on any machine.
+
+```text
+offset  size      field
+0       4         magic number 43 54 45 4E ("CTEN")
+4       2         format version (u16), 1
+6       2         flags (u16), 0
+8       4 + n     element type name: length n (u32), then n characters
+..      4         rank (u32)
+..      8 * rank  shape (u64 each)
+..      8         size of the data in bytes (u64)
+..      *         the elements, flat, row-major, each written by the codec of its type
+```
+
+### Which types can be saved: `io::codec<T>`
+
+`save` and `load` accept only a tensor whose element type has an `io::codec`: a trait that says how the type encodes and decodes itself. `bool`, the integers (8 to 64 bits) and `float` / `double` have one. Any other type does not compile until it gets one:
+
+```cpp
+#include <cognitive/io/codec.hpp>
+
+struct point { std::int32_t x, y; };
+
+template<>
+struct cognitive::io::codec<point> {
+    static constexpr std::string_view name = "point.v1";        // stored in the file; keep it stable
+    static constexpr std::size_t fixed_size = 8;                // optional: every value takes 8 bytes
+    static void encode(const point& p, cognitive::io::writer& out) { out.put<std::uint32_t>(static_cast<std::uint32_t>(p.x)); out.put<std::uint32_t>(static_cast<std::uint32_t>(p.y)); }
+    static point decode(cognitive::io::reader& in) { const auto x = in.get<std::uint32_t>(); const auto y = in.get<std::uint32_t>(); return {static_cast<std::int32_t>(x), static_cast<std::int32_t>(y)}; }
+};
+```
+
+- `name` identifies the type in the file, so choose it once. Put a version in it if the encoding may change.
+- `encode` and `decode` use `writer::put` and `reader::get` (little-endian), and `writer::string` and `reader::string` for text. Values may differ in size.
+- With `fixed_size`, `load` checks the size of the data against the shape before reading, which catches damaged files early.
+- Floating-point values keep their exact bits, NaN and -0 included. A `long double` that is not IEEE binary64 has no codec.
 
 ## The Tensor
 

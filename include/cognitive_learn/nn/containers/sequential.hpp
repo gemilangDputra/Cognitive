@@ -20,6 +20,9 @@
  * Layers without constructor arguments are written with `{}`. With `()`, the declaration
  * `sequential model(relu<float>(), ...)` is read as a function declaration (vexing parse).
  *
+ * `model.train()` / `model.eval()` switch every layer that has a training and an evaluation mode
+ * (`nn::dropout`, `nn::batch_norm`); see nn/module.hpp.
+ *
  * The container stores its layers by value. `parameters()` returns pointers into it,
  * so do not move or copy the sequential after registering its parameters with an optimizer.
  */
@@ -65,6 +68,12 @@ namespace cognitive::learn::nn {
         /// Appends the trainable tensors of every layer, in layer order.
         void collect_parameters(std::vector<tensor<T>*>& out) {
             std::apply([&](auto&... layer) { (layer.collect_parameters(out), ...); }, layers_);
+        }
+
+        /// Training or evaluation mode for the chain: passed on to every layer that has modes.
+        void train(bool mode = true) {
+            module<sequential<T, Layers...>, T>::train(mode);
+            std::apply([&](auto&... layer) { (set_training(layer, mode), ...); }, layers_);
         }
 
         /// Layer at position `I` (0 is the first one applied).

@@ -49,7 +49,7 @@ namespace {
         return build<T>(shape, [=](std::size_t i) { return (i % (n * n)) / n == i % n ? 1.0 : 0.0; });
     }
 
-    bool near(const tensor<double>& a, const tensor<double>& b, double tol) { return test::same_values(a, b, tol); }
+    bool is_near(const tensor<double>& a, const tensor<double>& b, double tol) { return test::same_values(a, b, tol); }
 
     /// An n x n matrix with `values` on the diagonal and zeros elsewhere.
     template<class T>
@@ -77,21 +77,21 @@ static void check_backend(be::kind expected, double tol) {
     const auto X = c::solve<B>(A, R);
     CHECK(be::last_used() == expected);
     CHECK(X.shape() == R.shape());
-    CHECK(near(A.matmul(X), R, tol));
-    CHECK(near(X, c::solve<be::native>(A, R), tol));
+    CHECK(is_near(A.matmul(X), R, tol));
+    CHECK(is_near(X, c::solve<be::native>(A, R), tol));
     const auto v = build<double>({6}, [](std::size_t i) { return std::sin(1.0 + static_cast<double>(i)); });
     const auto xv = c::solve<B>(A, v);
     CHECK(xv.shape() == v.shape());
-    CHECK(near(A.matmul(xv), v, tol));
+    CHECK(is_near(A.matmul(xv), v, tol));
     const auto A3 = matrices<double>(3, 4, 4, 0.5);
     const auto R3 = build<double>({3, 4, 2}, [](std::size_t i) { return std::sin(0.4 * static_cast<double>(i) + 1.0); });
     const auto X3 = c::solve<B>(A3, R3);
-    CHECK(near(A3.matmul(X3), R3, tol));
-    CHECK(near(c::solve<B>(A.transpose(0, 1), R), c::solve<be::native>(A.transpose(0, 1), R), tol));   // strided input
+    CHECK(is_near(A3.matmul(X3), R3, tol));
+    CHECK(is_near(c::solve<B>(A.transpose(0, 1), R), c::solve<be::native>(A.transpose(0, 1), R), tol));   // strided input
 
     // inv
-    CHECK(near(A.matmul(c::inv<B>(A)), identity<double>(0, 6), tol));
-    CHECK(near(A3.matmul(c::inv<B>(A3)), identity<double>(3, 4), tol));
+    CHECK(is_near(A.matmul(c::inv<B>(A)), identity<double>(0, 6), tol));
+    CHECK(is_near(A3.matmul(c::inv<B>(A3)), identity<double>(3, 4), tol));
 
     // det
     const auto D = tensor<double>::from_flat({3, 3}, std::vector<double>{2, 1, 1, 1, 3, 2, 1, 0, 0});
@@ -111,29 +111,29 @@ static void check_backend(be::kind expected, double tol) {
         const auto r = c::svd<B>(M);
         const std::size_t k = std::min(m, n);
         CHECK(r.u.shape() == shape_t({m, k}) && r.s.shape() == shape_t({k}) && r.vh.shape() == shape_t({k, n}));
-        CHECK(near((r.u * r.s).matmul(r.vh), M, tol));
-        CHECK(near(r.u.transpose(0, 1).matmul(r.u), identity<double>(0, k), tol));
-        CHECK(near(r.vh.matmul(r.vh.transpose(0, 1)), identity<double>(0, k), tol));
+        CHECK(is_near((r.u * r.s).matmul(r.vh), M, tol));
+        CHECK(is_near(r.u.transpose(0, 1).matmul(r.u), identity<double>(0, k), tol));
+        CHECK(is_near(r.vh.matmul(r.vh.transpose(0, 1)), identity<double>(0, k), tol));
         const auto values = test::flat(r.s);
         for (std::size_t i = 0; i + 1 < values.size(); ++i) CHECK(values[i] >= values[i + 1]);
         CHECK(values.back() >= 0);
-        CHECK(near(r.s, c::svd<be::native>(M).s, tol));
+        CHECK(is_near(r.s, c::svd<be::native>(M).s, tol));
     }
     const auto M3 = matrices<double>(2, 5, 3, 0.4);
     const auto r3 = c::svd<B>(M3);
     CHECK(r3.u.shape() == shape_t({2, 5, 3}) && r3.s.shape() == shape_t({2, 3}) && r3.vh.shape() == shape_t({2, 3, 3}));
-    CHECK(near((r3.u * r3.s.unsqueeze(1)).matmul(r3.vh), M3, tol));
+    CHECK(is_near((r3.u * r3.s.unsqueeze(1)).matmul(r3.vh), M3, tol));
     // rank one: the extra singular values vanish and the vectors stay orthonormal
     const auto rank1 = build<double>({4, 3}, [](std::size_t i) { return (1.0 + static_cast<double>(i / 3)) * (2.0 + static_cast<double>(i % 3)); });
     const auto rr = c::svd<B>(rank1);
     const auto rv = test::flat(rr.s);
     CHECK(rv[0] > 1 && rv[1] < 1e-8 && rv[2] < 1e-8);
-    CHECK(near((rr.u * rr.s).matmul(rr.vh), rank1, tol));
-    CHECK(near(rr.u.transpose(0, 1).matmul(rr.u), identity<double>(0, 3), tol));
+    CHECK(is_near((rr.u * rr.s).matmul(rr.vh), rank1, tol));
+    CHECK(is_near(rr.u.transpose(0, 1).matmul(rr.u), identity<double>(0, 3), tol));
     // the zero matrix
     const auto zero = c::svd<B>(tensor<double>::zeros({3, 3}));
-    CHECK(near(zero.u.transpose(0, 1).matmul(zero.u), identity<double>(0, 3), tol));
-    CHECK(near(zero.vh.matmul(zero.vh.transpose(0, 1)), identity<double>(0, 3), tol));
+    CHECK(is_near(zero.u.transpose(0, 1).matmul(zero.u), identity<double>(0, 3), tol));
+    CHECK(is_near(zero.vh.matmul(zero.vh.transpose(0, 1)), identity<double>(0, 3), tol));
     CHECK_VALUES(zero.s, {0, 0, 0});
 
     // float

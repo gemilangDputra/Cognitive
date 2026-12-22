@@ -2,17 +2,19 @@
 
 /**
  * @file optimizer/is_optimizer.hpp
- * @brief Concepts that tell whether a type is an optimizer config, or an optimizer built on `optimizer_base`.
+ * @brief Concepts that tell whether a type is an optimizer config, or an optimizer.
  *
  * `is_optimizer_config<C>`: a config is plain data. It must be default-constructible and have
  *   fractional `learning_rate` and `momentum` members. Checked by structure, not by inheritance,
  *   so `sgd_config<float>{0.1f, 0.0f}` stays a simple aggregate.
  *
- * `is_optimizer<O>`: an optimizer must
- *   - derive publicly from `optimizer_base<O, T, Config>` (CRTP), where T and Config are its own
- *     `value_type` and `config_type`,
- *   - have a fractional `value_type` and a config that satisfies `is_optimizer_config`,
- *   - provide `step()`. The other shared members (`add_param`, `zero_grad`) come from the base.
+ * `is_optimizer<O>`: an optimizer is whatever behaves like one, whether or not it derives from
+ *   `optimizer_base`:
+ *   - a fractional `value_type` and a `config_type` that satisfies `is_optimizer_config`,
+ *   - `add_param(tensor<value_type>&)`, `step()` and `zero_grad()`.
+ *   The shared members come from `optimizer_base<O, T, Config>` (CRTP) for the built-in optimizers; a type
+ *   that provides the same members by itself is accepted too. `built_on_optimizer_base<O>` is the stricter
+ *   question "does it derive from `optimizer_base`?" for code that needs the base's save and load.
  *
  * Modules such as `nn` constrain their template parameters with these concepts and never name `sgd`.
  */
@@ -20,6 +22,7 @@
 #include <concepts>
 
 #include <cognitive/properties/is_number_like.hpp>   // properties::fractional_number
+#include <cognitive/tensor/core.hpp>
 #include <cognitive_learn/optimizer/optimizer_base.hpp>
 
 namespace cognitive::learn::optimizer {
@@ -29,7 +32,7 @@ namespace cognitive::learn::optimizer {
         { c.learning_rate } -> properties::fractional_number;
     };
 
-    /// Optimizer check: derives from `optimizer_base`, has `step()`, and its types are well formed.
+    /// Optimizer check, by behaviour: well-formed types, and `add_param`, `step` and `zero_grad`.
     template<class O>
     concept is_optimizer =
         requires {
@@ -38,8 +41,15 @@ namespace cognitive::learn::optimizer {
         }
         && properties::fractional_number<typename O::value_type>
         && is_optimizer_config<typename O::config_type>
-        && std::derived_from<O, optimizer_base<O, typename O::value_type, typename O::config_type>>
-        && requires(O& o) {
+        && requires(O& o, tensor<typename O::value_type>& param) {
+            { o.add_param(param) } -> std::same_as<void>;
             { o.step() } -> std::same_as<void>;
+            { o.zero_grad() } -> std::same_as<void>;
         };
+
+    /// An optimizer that derives from `optimizer_base` (and so has its `save` and `load`).
+    template<class O>
+    concept built_on_optimizer_base =
+        is_optimizer<O> &&
+        std::derived_from<O, optimizer_base<O, typename O::value_type, typename O::config_type>>;
 }

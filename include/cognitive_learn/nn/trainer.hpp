@@ -127,6 +127,7 @@ namespace cognitive::learn::nn {
         /// One optimization step on one mini-batch: zero gradients, forward, loss, backward, step.
         /// Returns the loss of this batch.
         double update(const mini_batch<T>& b) {
+            set_training(model_, true);
             opt_.zero_grad();
             tensor<T> prediction = model_(b.input);
             tensor<T> loss_value = loss_(prediction, b.target);
@@ -167,6 +168,7 @@ namespace cognitive::learn::nn {
         /// {features, 1} for `columns`, {features...} (no batch dimension) for `batch_first`.
         int predict(const tensor<T>& input) {
             autograd::no_grad_guard no_grad;
+            const training_scope<Model> evaluation(model_, false);
             if (layout_ == batch_layout::columns) {
                 tensor<T> output = model_(input);
                 return static_cast<int>(argmax_of_sample(output, 0));
@@ -184,6 +186,7 @@ namespace cognitive::learn::nn {
             for (std::size_t i = 0; i < order.size(); ++i) order[i] = i;
 
             autograd::no_grad_guard no_grad;
+            const training_scope<Model> evaluation(model_, false);
             metrics m;
             std::size_t correct = 0;
             for (std::size_t begin = 0; begin < order.size(); begin += batch_size) {

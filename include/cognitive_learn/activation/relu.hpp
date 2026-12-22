@@ -19,6 +19,7 @@
 #include <cognitive/backend/selection.hpp>    // selector, automatic
 #include <cognitive/ops/unary_math.hpp>       // detail::math_unary
 #include <cognitive/properties/is_can_math.hpp>
+#include <cognitive/properties/numeric_traits.hpp>
 #include <cognitive/tensor/core.hpp>
 #include <cognitive_learn/module.hpp>
 
@@ -29,9 +30,7 @@ namespace cognitive::learn::activation {
             static constexpr backend::eigen_unary eigen_op = backend::eigen_unary::relu;
             static constexpr backend::unary_alg alg = backend::unary_alg::relu;
             template<class T> T operator()(const T& x) const {
-                if constexpr (std::numeric_limits<T>::has_quiet_NaN) {
-                    if (x != x) return x;
-                }
+                if (cognitive::properties::is_nan(x)) return x;
                 return T{} < x ? x : T{};
             }
         };

@@ -14,7 +14,8 @@
  * Each entry has a stable code, a severity, the exception type used when it
  * is thrown, and the message text with `{}` placeholders for the details.
  * Code blocks: 1xx shape & views, 2xx indexing, 3xx tensor state, 4xx
- * operations, 5xx autograd, 6xx factories, 7xx backends, 8xx memory, 9xx vision.
+ * operations, 5xx autograd, 6xx factories, 7xx backends, 8xx memory, 9xx vision,
+ * 10xx learn, 11xx io (save / load).
  *
  * Reports are made with `log::raise<code::x>(where, args...)`,
  * `log::warn<code::x>(...)` and `log::info<code::x>(...)` (see report.hpp);
@@ -182,7 +183,29 @@ namespace cognitive::log {
         conv_channels           = 1025,
         conv_rank               = 1026,
         conv_stride             = 1027,
-        conv_batch              = 1028
+        conv_batch              = 1028,
+        embedding_weight        = 1029,
+        embedding_index         = 1030,
+        embedding_value         = 1031,
+        dropout_probability     = 1032,
+        norm_shape              = 1033,
+        norm_parameter          = 1034,
+        norm_eps                = 1035,
+        norm_momentum           = 1036,
+        batch_norm_rank         = 1037,
+        batch_norm_channels     = 1038,
+        batch_norm_batch        = 1039,
+        layer_norm_layout       = 1040,
+        // ---- 11xx: io (save and load) -----------------------------------
+        io_open                 = 1101,
+        io_write                = 1102,
+        io_magic                = 1103,
+        io_version              = 1104,
+        io_truncated            = 1105,
+        io_corrupt              = 1106,
+        io_dtype                = 1107,
+        io_optimizer            = 1108,
+        io_mismatch             = 1109
     };
 
     /// Exception thrown for an `error` entry.
@@ -502,6 +525,48 @@ namespace cognitive::log {
              "the stride must be at least 1 (got {})"},
             {conv_batch, error, invalid_argument,
              "the batch must contain at least one sample (got {})"},
+            {embedding_weight, error, invalid_argument,
+             "the embedding weight must be 2-d {{rows, dim}}, but it has shape {}"},
+            {embedding_index, error, out_of_range,
+             "embedding index {} is out of range for {} row(s)"},
+            {embedding_value, error, invalid_argument,
+             "the value {} cannot be an embedding index (NaN, Inf or not a whole number)"},
+            {dropout_probability, error, invalid_argument,
+             "the dropout probability must be in [0, 1] (got {})"},
+            {norm_shape, error, invalid_argument,
+             "the last dimension(s) of the input (shape {}) must match the normalized shape {}"},
+            {norm_parameter, error, invalid_argument,
+             "{} must have shape {} but has shape {}"},
+            {norm_eps, error, invalid_argument,
+             "eps must be 0 or greater (got {})"},
+            {norm_momentum, error, invalid_argument,
+             "the momentum must be in [0, 1] (got {})"},
+            {batch_norm_rank, error, invalid_argument,
+             "batch_norm needs an input with at least 2 dimensions but the input has {}"},
+            {batch_norm_channels, error, invalid_argument,
+             "batch_norm expects {} channel(s) in dimension {} but the input has {}"},
+            {batch_norm_batch, error, invalid_argument,
+             "batch_norm in training mode needs more than one value per channel (got {})"},
+            {layer_norm_layout, error, invalid_argument,
+             "layer_norm in the columns layout normalizes one dimension (the features), but the normalized shape is {}"},
+            {io_open, error, runtime_error,
+             "cannot open '{}' for {}"},
+            {io_write, error, runtime_error,
+             "writing to {} failed"},
+            {io_magic, error, runtime_error,
+             "{} is not a {} file: it starts with the bytes {} instead of {}"},
+            {io_version, error, runtime_error,
+             "{} uses format version {}, but this library reads versions up to {}"},
+            {io_truncated, error, runtime_error,
+             "{} ends too early: {} more byte(s) are needed but only {} remain"},
+            {io_corrupt, error, runtime_error,
+             "{} is damaged: {}"},
+            {io_dtype, error, invalid_argument,
+             "{} holds elements of type '{}', but '{}' was requested"},
+            {io_optimizer, error, invalid_argument,
+             "{} holds the state of the optimizer '{}', but this optimizer is '{}'"},
+            {io_mismatch, error, invalid_argument,
+             "{} does not fit this optimizer: {}"},
         });
     }();
 

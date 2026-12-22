@@ -17,7 +17,7 @@ using cognitive::tensor;
 namespace nn = cognitive::learn::nn;
 static int failures = 0;
 #define CHECK(c) do { if (!(c)) { std::printf("FAIL line %d: %s\n", __LINE__, #c); ++failures; } } while (0)
-static bool near(float a, float b) { return std::fabs(a - b) < 1e-4f; }
+static bool is_near(float a, float b) { return std::fabs(a - b) < 1e-4f; }
 
 int main() {
     // linear: shape, value, gradient
@@ -31,16 +31,16 @@ int main() {
         float expect = params[1]->at({static_cast<std::size_t>(i), 0}) ;
         for (int j = 0; j < 3; ++j)
             expect += params[0]->at({static_cast<std::size_t>(i), static_cast<std::size_t>(j)}) * (j + 1.0f);
-        CHECK(near(y.at({static_cast<std::size_t>(i), 0}), expect));
+        CHECK(is_near(y.at({static_cast<std::size_t>(i), 0}), expect));
     }
     y.sum().backward();
     auto gw = params[0]->grad();
     auto gb = params[1]->grad();
     CHECK(gw.has_value() && gb.has_value());
     for (int i = 0; i < 2; ++i) {
-        CHECK(near(gb->at({static_cast<std::size_t>(i), 0}), 1.0f));
+        CHECK(is_near(gb->at({static_cast<std::size_t>(i), 0}), 1.0f));
         for (int j = 0; j < 3; ++j)
-            CHECK(near(gw->at({static_cast<std::size_t>(i), static_cast<std::size_t>(j)}), j + 1.0f));
+            CHECK(is_near(gw->at({static_cast<std::size_t>(i), static_cast<std::size_t>(j)}), j + 1.0f));
     }
 
     // stateless activations: shape kept, values match the functions
@@ -51,10 +51,10 @@ int main() {
     auto g = nn::gelu<float>{}(v);
     for (std::size_t i = 0; i < 4; ++i) {
         float a = v.at({i, 0});
-        CHECK(near(r.at({i, 0}), a > 0 ? a : 0.0f));
-        CHECK(near(s.at({i, 0}), 1.0f / (1.0f + std::exp(-a))));
-        CHECK(near(t.at({i, 0}), std::tanh(a)));
-        CHECK(near(g.at({i, 0}), 0.5f * a * (1.0f + std::erf(a / std::sqrt(2.0f)))));
+        CHECK(is_near(r.at({i, 0}), a > 0 ? a : 0.0f));
+        CHECK(is_near(s.at({i, 0}), 1.0f / (1.0f + std::exp(-a))));
+        CHECK(is_near(t.at({i, 0}), std::tanh(a)));
+        CHECK(is_near(g.at({i, 0}), 0.5f * a * (1.0f + std::erf(a / std::sqrt(2.0f)))));
     }
     CHECK(nn::relu<float>{}.parameters().empty());
 
@@ -63,9 +63,9 @@ int main() {
     auto p = nn::softmax<float>(0)(logits);
     for (std::size_t c = 0; c < 2; ++c) {
         float sum = p.at({0, c}) + p.at({1, c}) + p.at({2, c});
-        CHECK(near(sum, 1.0f));
+        CHECK(is_near(sum, 1.0f));
     }
-    CHECK(near(p.at({0, 1}), std::exp(2.0f) / (std::exp(2.0f) + 2.0f)));
+    CHECK(is_near(p.at({0, 1}), std::exp(2.0f) / (std::exp(2.0f) + 2.0f)));
 
     // sequential of these layers runs and collects the linear parameters only
     nn::sequential model{nn::linear<float>(3, 4), nn::relu<float>{}, nn::linear<float>(4, 2), nn::softmax<float>{}};
@@ -94,14 +94,14 @@ int main() {
             for (std::size_t o = 0; o < 2; ++o) {
                 float expect = pr[1]->at({o});
                 for (std::size_t j = 0; j < 3; ++j) expect += pr[0]->at({o, j}) * xv[n * 3 + j];
-                CHECK(near(yr.at({n, o}), expect));
+                CHECK(is_near(yr.at({n, o}), expect));
             }
 
         // one sample without a batch dimension, and the gradient of the weight
         CHECK(row(tensor<float>::from_flat(cognitive::shape_t{3}, std::vector<float>{1, 2, 3})).shape() == (cognitive::shape_t{2}));
         yr.sum().backward();
         CHECK(pr[0]->grad().has_value() && pr[1]->grad().has_value());
-        CHECK(near(pr[1]->grad()->at({0}), 4.0f));                   // d sum / d b = batch size
+        CHECK(is_near(pr[1]->grad()->at({0}), 4.0f));                   // d sum / d b = batch size
 
         // a wrong feature count is rejected
         bool threw = false;

@@ -14,13 +14,32 @@ namespace nn = cognitive::learn::nn;
 
 static int failures = 0;
 #define CHECK(c) do { if (!(c)) { std::printf("FAIL line %d: %s\n", __LINE__, #c); ++failures; } } while (0)
-static bool near(double a, double b, double tol = 1e-5) { return std::fabs(a - b) < tol; }
+static bool is_near(double a, double b, double tol = 1e-5) { return std::fabs(a - b) < tol; }
 
 // Concepts: every optimizer satisfies the library check and the trainer's duck-typed check.
 static_assert(opt::is_optimizer<opt::sgd<float>>);
 static_assert(opt::is_optimizer<opt::adam<float>>);
 static_assert(opt::is_optimizer<opt::rmsprop<float>>);
 static_assert(!opt::is_optimizer<int>);
+static_assert(opt::built_on_optimizer_base<opt::sgd<float>>);
+
+// `is_optimizer` asks what a type does, not what it derives from.
+struct hand_made_optimizer {
+    using value_type = float;
+    using config_type = opt::sgd_config<float>;
+    void add_param(tensor<float>&) {}
+    void step() {}
+    void zero_grad() {}
+};
+static_assert(opt::is_optimizer<hand_made_optimizer>);
+static_assert(!opt::built_on_optimizer_base<hand_made_optimizer>);
+struct missing_zero_grad {
+    using value_type = float;
+    using config_type = opt::sgd_config<float>;
+    void add_param(tensor<float>&) {}
+    void step() {}
+};
+static_assert(!opt::is_optimizer<missing_zero_grad>);
 static_assert(nn::optimizer_like<opt::sgd<float>, float>);
 static_assert(nn::optimizer_like<opt::adam<float>, float>);
 static_assert(nn::optimizer_like<opt::rmsprop<float>, float>);
@@ -74,7 +93,7 @@ void check_against_reference(Optimizer& optimizer, Ref& ref, const char* name) {
         backward_with_grad(p, grads[i]);
         optimizer.step();
         expected = ref.step(expected, grads[i]);
-        if (!near(p.at({0}), expected, 1e-4)) {
+        if (!is_near(p.at({0}), expected, 1e-4)) {
             std::printf("  %s step %zu: got %.7f, expected %.7f\n", name, i, p.at({0}), expected);
             CHECK(false);
         }
@@ -120,7 +139,7 @@ int main() {
         p.set_requires_grad(true);
         o.add_param(p);
         o.step();
-        CHECK(near(p.at({0}), 1.0));
+        CHECK(is_near(p.at({0}), 1.0));
     }
 
     // zero_grad clears the gradient, so a second backward does not add to the first.
@@ -132,9 +151,9 @@ int main() {
         backward_with_grad(p, 2.0f);
         o.zero_grad();
         auto g = p.grad();
-        CHECK(!g || near(g->at({0}), 0.0));
+        CHECK(!g || is_near(g->at({0}), 0.0));
         backward_with_grad(p, 3.0f);
-        CHECK(p.grad().has_value() && near(p.grad()->at({0}), 3.0));
+        CHECK(p.grad().has_value() && is_near(p.grad()->at({0}), 3.0));
     }
 
     if (failures == 0) std::printf("optimizer checks passed\n");

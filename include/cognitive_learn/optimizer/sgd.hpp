@@ -14,10 +14,13 @@
  *
  * With `momentum == 0`: `p <- p - lr * g`.
  * With `momentum != 0`: `v <- mu * v + g`, `p <- p - lr * v`, one velocity tensor per parameter.
+ *
+ * `opt.save("sgd")` and `opt.load("sgd")` keep `learning_rate`, `momentum` and the velocities in `sgd.copt`.
  */
 
 #include <cstddef>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 #include <cognitive/tensor/tensor.hpp>
@@ -46,6 +49,43 @@ namespace cognitive::learn::optimizer {
 
         public:
         using base::base;
+
+        /// Name of this optimizer in a `.copt` file.
+        static constexpr std::string_view kind = "sgd";
+
+        /// Calls `f(name, value)` for every hyperparameter. Used by `save` and `load`.
+        template<class F>
+        static void visit_config(sgd_config<T>& config, F&& f) {
+            f("learning_rate", config.learning_rate);
+            f("momentum", config.momentum);
+        }
+
+        /// The state tensors of parameter `k`: its velocity, when the momentum is not zero. Used by `save`.
+        std::vector<state_slot<T>> export_state(std::size_t k) const {
+            std::vector<state_slot<T>> slots;
+            if (velocity_[k]) slots.push_back(state_slot<T>{"velocity", *velocity_[k]});
+            return slots;
+        }
+
+        /// Checks `slots` against the parameters and `config`, then replaces the velocities. Used by `load`.
+        void import_state(const sgd_config<T>& config, std::vector<std::vector<state_slot<T>>>& slots, std::string_view source) {
+            const bool has_velocity = config.momentum != T{0};
+            for (std::size_t k = 0; k < this->params_.size(); ++k) {
+                if (has_velocity) {
+                    base::expect_slots(slots[k], {"velocity"}, k, source);
+                    base::expect_shape(base::slot(slots[k], "velocity"), this->params_[k]->shape(), "velocity", k, source);
+                } else {
+                    base::expect_slots(slots[k], {}, k, source);
+                }
+            }
+            for (std::size_t k = 0; k < this->params_.size(); ++k) {
+                if (has_velocity) {
+                    velocity_[k] = base::slot(slots[k], "velocity");
+                } else {
+                    velocity_[k] = std::nullopt;
+                }
+            }
+        }
 
         /**
          * @brief Registers a parameter. With nonzero momentum, also allocates its zero velocity.

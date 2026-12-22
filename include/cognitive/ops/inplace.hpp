@@ -31,6 +31,9 @@
  * a scalar (float, double); oneDNN binary for large `float` operands.
  */
 
+#include <functional>
+#include <optional>
+
 namespace cognitive {
     template<typename T>
     template<class Op>
@@ -50,10 +53,17 @@ namespace cognitive {
         const tensor source = rhs.shares_storage_with(*this) ? rhs.detach().copy() : rhs;
         const shape_t source_stride = shape::broadcast_stride(source.shape(), source.stride(), geo_.shape, where);
 
-        const auto in = source.request_read();
-        auto out = data_->request_write();
-        const T* pi = in.data();
-        T* po = out.data();
+        std::optional<memory::read_access<T>> in;
+        std::optional<memory::write_access<T>> out;
+        if (std::less<const void*>{}(source.storage_id(), storage_id())) {
+            in.emplace(source.request_read());
+            out.emplace(data_->request_write());
+        } else {
+            out.emplace(data_->request_write());
+            in.emplace(source.request_read());
+        }
+        const T* pi = in->data();
+        T* po = out->data();
 
         // Accelerators: the target must be one packed row-major run.
         if constexpr (functor::has_binary_alg<Op> || functor::has_eigen_binary<Op>) {

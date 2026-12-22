@@ -18,9 +18,9 @@ struct no_ops {};
 struct only_less { bool operator<(const only_less&) const { return false; } };
 
 int main() {
-    CHECK(std::string_view(cognitive::version_string) == "0.9.5");
+    CHECK(std::string_view(cognitive::version_string) == "1.0.0");
     CHECK(std::string_view(COGNITIVE_VERSION_STRING) == COGNITIVE_CMAKE_VERSION);
-    CHECK(cognitive::version_major == 0 && cognitive::version_minor == 9 && cognitive::version_patch == 5);
+    CHECK(cognitive::version_major == 1 && cognitive::version_minor == 0 && cognitive::version_patch == 0);
 
     // is_can_arithmetic.hpp still gives everything (umbrella) ...
     static_assert(p::can_add<int> && p::can_sub<int> && p::can_mul<int> && p::can_div<int> && p::can_neg<int>);

@@ -7,10 +7,13 @@ set(COGNITIVE_LEARN_TESTS
     learn_text
     learn_loss
     optimizer
+    optimizer_io
     nn_layers
     nn_trainer
     nn_conv1d
     nn_conv_nd
+    nn_new_layers
+    learn_functional
 )
 
 foreach(name IN LISTS COGNITIVE_LEARN_TESTS)

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.18)
 
 project(cognitive
-    VERSION 0.9.5
+    VERSION 1.0.0
     DESCRIPTION "Header-only C++20 tensor library"
     LANGUAGES CXX
 )

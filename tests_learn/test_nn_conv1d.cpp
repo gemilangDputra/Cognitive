@@ -17,7 +17,7 @@ namespace nn = cognitive::learn::nn;
 
 static int failures = 0;
 #define CHECK(c) do { if (!(c)) { std::printf("FAIL line %d: %s\n", __LINE__, #c); ++failures; } } while (0)
-static bool near(double a, double b) { return std::fabs(a - b) < 1e-4; }
+static bool is_near(double a, double b) { return std::fabs(a - b) < 1e-4; }
 
 /// Direct definition of the convolution, with explicit zero padding and stride.
 /// x is {N, C, L} flattened row-major, w is {O, C, K}, b is {O}. Returns {N, O, Lout} flattened.
@@ -89,7 +89,7 @@ static void check_config(std::size_t C, std::size_t O, std::size_t K, std::size_
     CHECK(y.shape() == (shape_t{O, Lout}));
     const auto expect1 = reference(values(x), 1, C, L, w, b, O, K, S, P);
     CHECK(values(y).size() == expect1.size());
-    for (std::size_t i = 0; i < expect1.size() && i < values(y).size(); ++i) CHECK(near(values(y)[i], expect1[i]));
+    for (std::size_t i = 0; i < expect1.size() && i < values(y).size(); ++i) CHECK(is_near(values(y)[i], expect1[i]));
 
     // batch {N, C, L}
     tensor<double> xb = make_input({N, C, L}, 1.7);
@@ -97,7 +97,7 @@ static void check_config(std::size_t C, std::size_t O, std::size_t K, std::size_
     CHECK(yb.shape() == (shape_t{N, O, Lout}));
     const auto expectb = reference(values(xb), N, C, L, w, b, O, K, S, P);
     CHECK(values(yb).size() == expectb.size());
-    for (std::size_t i = 0; i < expectb.size() && i < values(yb).size(); ++i) CHECK(near(values(yb)[i], expectb[i]));
+    for (std::size_t i = 0; i < expectb.size() && i < values(yb).size(); ++i) CHECK(is_near(values(yb)[i], expectb[i]));
 }
 
 int main() {
@@ -137,7 +137,7 @@ int main() {
         // reference: dL/db[o] = N * L_out ; dL/dW[o, c, k] = sum over n, t of x_padded[n, c, t*S + k]
         const std::size_t Lout = out_length(L, K, S, P);
         const auto gb = values(*params[1]->grad());
-        for (std::size_t o = 0; o < O; ++o) CHECK(near(gb[o], static_cast<double>(N * Lout)));
+        for (std::size_t o = 0; o < O; ++o) CHECK(is_near(gb[o], static_cast<double>(N * Lout)));
         const auto gw = values(*params[0]->grad());
         const auto xv = values(xb);
         for (std::size_t o = 0; o < O; ++o)
@@ -150,7 +150,7 @@ int main() {
                             if (pos >= 0 && pos < static_cast<std::ptrdiff_t>(L))
                                 expect += xv[(n * C + c) * L + static_cast<std::size_t>(pos)];
                         }
-                    CHECK(near(gw[(o * C + c) * K + k], expect));
+                    CHECK(is_near(gw[(o * C + c) * K + k], expect));
                 }
         // the input gradient exists and is finite
         CHECK(xb.grad().has_value());
@@ -165,7 +165,7 @@ int main() {
         CHECK(batch.shape() == (shape_t{1, 3, one.shape()[1]}));
         const auto a = values(one), c = values(batch);
         CHECK(a.size() == c.size());
-        for (std::size_t i = 0; i < a.size() && i < c.size(); ++i) CHECK(near(a[i], c[i]));
+        for (std::size_t i = 0; i < a.size() && i < c.size(); ++i) CHECK(is_near(a[i], c[i]));
     }
 
     // errors

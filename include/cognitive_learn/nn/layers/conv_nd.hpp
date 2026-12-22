@@ -11,8 +11,19 @@
  *     auto y = c(x);                                         // x {N, 3, H, W} or {3, H, W}
  *
  * The weight has shape {out_channels, in_channels / groups, kernel...} and the bias {out_channels}: exactly
- * what `cognitive::conv2d` / `conv3d` take, so a layer is a thin owner of the two parameters around that
- * op (ops/conv.hpp). The op picks oneDNN, BLAS or the native kernel, and its autograd trains the layer.
+ * what `cognitive::conv2d` / `conv3d` take, so a layer is a thin owner of the two parameters around the
+ * function `functional::conv2d` (functional/conv.hpp), which calls that op (ops/conv.hpp). The op picks oneDNN,
+ * BLAS or the native kernel, and its autograd trains the layer.
+ *
+ * Backend selector: the second template argument names the backend, the same selectors as
+ * `cognitive::conv2d<backend::onednn>(x, w, b)`. It is `backend::automatic` by default (oneDNN, then BLAS, then
+ * native, whichever is compiled in, enabled and big enough). A named backend is strict, for the forward pass and
+ * for both gradients: it reports an error instead of running somewhere else.
+ *
+ *     nn::conv2d<float, backend::native> a(3, 16, 3);     // always the built-in kernels
+ *     nn::conv2d<float, backend::blas>   b(3, 16, 3);     // im2col + gemm (float, double)
+ *     nn::conv2d<float, backend::onednn> c(3, 16, 3);     // oneDNN (float)
+ *     nn::conv1d<double, backend::native> d(2, 4, 3);     // 1-d and 3-d take it the same way
  * These layers work in `batch_layout::batch_first` (batch dimension first, see nn/layout.hpp). To train them
  * with `trainer`, give it that layout, and put `nn::flatten` and `nn::linear(..., batch_first)` after them:
  *
@@ -29,15 +40,20 @@
 #include <cstddef>
 #include <vector>
 
+#include <cognitive/backend/tags.hpp>
 #include <cognitive/log/report.hpp>
 #include <cognitive/ops/conv.hpp>
+#include <cognitive_learn/functional/conv.hpp>
 #include <cognitive_learn/nn/module.hpp>
 
 namespace cognitive::learn::nn {
-    template<std::size_t D, class T>
-    class conv_layer : public module<conv_layer<D, T>, T> {
+    template<std::size_t D, class T, backend::selector B = backend::automatic>
+    class conv_layer : public module<conv_layer<D, T, B>, T> {
     public:
         using extents = std::array<std::size_t, D>;
+
+        /// The backend this layer runs its convolution on (forward and both gradients).
+        using backend_type = B;
 
         /// The same value in every spatial dimension.
         conv_layer(std::size_t in_channels, std::size_t out_channels, std::size_t kernel, std::size_t stride = 1,
@@ -71,9 +87,9 @@ namespace cognitive::learn::nn {
 
         /// `x` is {in_channels, ...} (one sample) or {N, in_channels, ...} (a batch); the output has the same rank.
         tensor<T> forward(const tensor<T>& x) {
-            if constexpr (D == 1) return cognitive::conv1d(x, weight_, bias_, options_);
-            else if constexpr (D == 2) return cognitive::conv2d(x, weight_, bias_, options_);
-            else return cognitive::conv3d(x, weight_, bias_, options_);
+            if constexpr (D == 1) return functional::conv1d<B>(x, weight_, bias_, options_);
+            else if constexpr (D == 2) return functional::conv2d<B>(x, weight_, bias_, options_);
+            else return functional::conv3d<B>(x, weight_, bias_, options_);
         }
 
         /// Appends the weight, then the bias.
@@ -107,14 +123,15 @@ namespace cognitive::learn::nn {
         tensor<T> bias_ = tensor<T>::zeros({0});
     };
     
-    template<class T>
-    using conv1d = conv_layer<1, T>;
+    /// One-dimensional convolution layer: x {N, C, L} or {C, L}.
+    template<class T, backend::selector B = backend::automatic>
+    using conv1d = conv_layer<1, T, B>;
 
     /// Two-dimensional convolution layer: x {N, C, H, W} or {C, H, W}.
-    template<class T>
-    using conv2d = conv_layer<2, T>;
+    template<class T, backend::selector B = backend::automatic>
+    using conv2d = conv_layer<2, T, B>;
 
     /// Three-dimensional convolution layer: x {N, C, D, H, W} or {C, D, H, W}.
-    template<class T>
-    using conv3d = conv_layer<3, T>;
+    template<class T, backend::selector B = backend::automatic>
+    using conv3d = conv_layer<3, T, B>;
 }

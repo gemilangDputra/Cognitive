@@ -17,7 +17,7 @@ template<class T> concept has_sub_assign = requires(tensor<T>& t) { t -= t; };
 template<class T> concept has_mean = requires(const tensor<T>& t) { t.mean(); };
 template<class T> concept has_dot = requires(const tensor<T>& t) { t.dot(t); };
 
-static bool near(double a, double b) { return std::fabs(a - b) < 1e-9; }
+static bool is_near(double a, double b) { return std::fabs(a - b) < 1e-9; }
 
 // ---- scalar operators ---------------------------------------------------------
 static void scalar_operators() {
@@ -58,19 +58,19 @@ static void scalar_gradients() {
     tensor<double> w({1.0, 2.0, 4.0}, autograd::requires_grad);
     auto y = ((w + 1) * 3 - 2) / 4;                // (3w + 1) / 4
     y.sum().backward();
-    CHECK(near(w.grad()->at({0}), 0.75));
-    CHECK(near(w.grad()->at({2}), 0.75));
+    CHECK(is_near(w.grad()->at({0}), 0.75));
+    CHECK(is_near(w.grad()->at({2}), 0.75));
     CHECK(y.grad_fn_name() == "Div");
 
     w.zero_grad();
     (2 / w).sum().backward();                       // -2 / w^2
-    CHECK(near(w.grad()->at({0}), -2.0));
-    CHECK(near(w.grad()->at({1}), -0.5));
-    CHECK(near(w.grad()->at({2}), -0.125));
+    CHECK(is_near(w.grad()->at({0}), -2.0));
+    CHECK(is_near(w.grad()->at({1}), -0.5));
+    CHECK(is_near(w.grad()->at({2}), -0.125));
 
     w.zero_grad();
     (1 - w).sum().backward();                       // -1
-    CHECK(near(w.grad()->at({1}), -1.0));
+    CHECK(is_near(w.grad()->at({1}), -1.0));
 }
 
 // ---- in-place operators ---------------------------------------------------------
@@ -198,7 +198,7 @@ static void extrema_gradients() {
     a.max().backward();
     CHECK_EQ(a.grad()->at({0, 1}), 1.0);
     CHECK_EQ(a.grad()->at({0, 0}), 0.0);
-    CHECK(near(a.grad()->sum().item(), 1.0));
+    CHECK(is_near(a.grad()->sum().item(), 1.0));
 
     a.zero_grad();
     a.min().backward();
@@ -215,13 +215,13 @@ static void extrema_gradients() {
     (a.min(1, true) * 2.0).sum().backward();
     CHECK_EQ(a.grad()->at({0, 2}), 2.0);
     CHECK_EQ(a.grad()->at({1, 1}), 2.0);
-    CHECK(near(a.grad()->sum().item(), 4.0));
+    CHECK(is_near(a.grad()->sum().item(), 4.0));
 
     // ties: the full reduction shares evenly, the dim form picks the first
     tensor<double> t({5, 5, 1, 5}, autograd::requires_grad);
     t.max().backward();
-    CHECK(near(t.grad()->at({0}), 1.0 / 3));
-    CHECK(near(t.grad()->at({2}), 0.0));
+    CHECK(is_near(t.grad()->at({0}), 1.0 / 3));
+    CHECK(is_near(t.grad()->at({2}), 0.0));
     t.zero_grad();
     t.max(0).backward();
     CHECK_EQ(t.grad()->at({0}), 1.0);

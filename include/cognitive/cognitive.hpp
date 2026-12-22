@@ -28,6 +28,10 @@
 #include <cognitive/io/print.hpp>
 #include <cognitive/io/print_options.hpp>
 
+// save and load (.cten files)
+#include <cognitive/io/save.hpp>
+#include <cognitive/io/load.hpp>
+
 // properties
 #include <cognitive/properties/is_can_arithmetic.hpp>
 #include <cognitive/properties/is_can_compare.hpp>

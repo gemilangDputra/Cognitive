@@ -12,6 +12,7 @@
 #include <cognitive/ops/elementwise_dispatch.hpp>
 #include <cognitive/ops/functors.hpp>
 #include <cognitive/properties/is_can_math.hpp>
+#include <cognitive/properties/numeric_traits.hpp>
 #include <cognitive/tensor/core.hpp>
 
 /**
@@ -47,7 +48,7 @@ namespace cognitive::functor {
     struct sign {
         static constexpr backend::eigen_unary eigen_op = backend::eigen_unary::sign;
         template<class T> T operator()(const T& x) const {
-            if constexpr (std::numeric_limits<T>::has_quiet_NaN) { if (x != x) return x; }
+            if (properties::is_nan(x)) return x;
             if constexpr (std::is_unsigned_v<T>) return T{} < x ? T{1} : T{};
             else return x < T{} ? static_cast<T>(-T{1}) : (T{} < x ? T{1} : T{});
         }

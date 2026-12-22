@@ -28,7 +28,7 @@ function(cognitive_initialize_options)
     option(COGNITIVE_BUILD_LEARN_TESTS "Build the learn test suite (needs COGNITIVE_USE_LEARN)" ${COGNITIVE_IS_TOP_LEVEL})
 
     set(COGNITIVE_SANITIZER "" CACHE STRING
-        "Sanitizer for tests/examples: address | thread | undefined (empty = none)")
+        "Sanitizers for tests/examples, comma-separated: address | thread | undefined (empty = none). Example: address,undefined")
     set_property(CACHE COGNITIVE_SANITIZER PROPERTY STRINGS "" address thread undefined)
 
     # Dependency management (see DependencyManager.cmake).

@@ -10,11 +10,13 @@ set(COGNITIVE_TESTS
     error
     hardening
     inplace_views
+    io
     join
     linalg
     logic
     math
     mathx
+    numeric_traits
     ops
     parallel
     print

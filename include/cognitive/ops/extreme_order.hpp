@@ -2,6 +2,8 @@
 
 #include <limits>
 
+#include <cognitive/properties/numeric_traits.hpp>
+
 /**
  * @file extreme_order.hpp
  * @brief The NaN rule shared by `max` / `min` / `argmax` / `argmin`.
@@ -17,17 +19,14 @@ namespace cognitive::detail {
     /// `x` is a NaN (always false for types that have none).
     template<class T>
     constexpr bool is_nan_value(const T& x) {
-        if constexpr (std::numeric_limits<T>::has_quiet_NaN) return x != x;
-        else return false;
+        return properties::is_nan(x);
     }
 
     /// Whether `candidate` takes over from `best`; `better(candidate, best)` is the ordinary comparison.
     template<class T, class Better>
     constexpr bool extreme_replaces(const T& candidate, const T& best, Better better) {
-        if constexpr (std::numeric_limits<T>::has_quiet_NaN) {
-            if (best != best) return false;       // a NaN already won: the first one stays
-            if (candidate != candidate) return true;
-        }
+        if (properties::is_nan(best)) return false;       // a NaN already won: the first one stays
+        if (properties::is_nan(candidate)) return true;
         return better(candidate, best);
     }
 }

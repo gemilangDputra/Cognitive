@@ -14,9 +14,12 @@
  * Per element, with g the gradient and s the running average of g^2:
  *     s <- alpha * s + (1 - alpha) * g^2
  *     p <- p - lr * g / (sqrt(s) + eps)
+ *
+ * `opt.save("rmsprop")` and `opt.load("rmsprop")` keep the hyperparameters and `square_avg` of every parameter in `rmsprop.copt`.
  */
 
 #include <cstddef>
+#include <string_view>
 #include <vector>
 
 #include <cognitive/tensor/tensor.hpp>
@@ -47,6 +50,33 @@ namespace cognitive::learn::optimizer {
 
         public:
         using base::base;
+
+        /// Name of this optimizer in a `.copt` file.
+        static constexpr std::string_view kind = "rmsprop";
+
+        /// Calls `f(name, value)` for every hyperparameter. Used by `save` and `load`.
+        template<class F>
+        static void visit_config(rmsprop_config<T>& config, F&& f) {
+            f("learning_rate", config.learning_rate);
+            f("alpha", config.alpha);
+            f("eps", config.eps);
+        }
+
+        /// The state tensors of parameter `k`: its squared-gradient average `square_avg`. Used by `save`.
+        std::vector<state_slot<T>> export_state(std::size_t k) const {
+            std::vector<state_slot<T>> slots;
+            slots.push_back(state_slot<T>{"square_avg", square_avg_[k]});
+            return slots;
+        }
+
+        /// Checks `slots` against the parameters, then replaces the state. Used by `load`.
+        void import_state(const rmsprop_config<T>&, std::vector<std::vector<state_slot<T>>>& slots, std::string_view source) {
+            for (std::size_t k = 0; k < this->params_.size(); ++k) {
+                base::expect_slots(slots[k], {"square_avg"}, k, source);
+                base::expect_shape(base::slot(slots[k], "square_avg"), this->params_[k]->shape(), "square_avg", k, source);
+            }
+            for (std::size_t k = 0; k < this->params_.size(); ++k) square_avg_[k] = base::slot(slots[k], "square_avg");
+        }
 
         /**
          * @brief Registers a parameter and allocates its zero squared-gradient average.

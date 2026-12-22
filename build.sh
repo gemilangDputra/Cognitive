@@ -43,6 +43,7 @@ DEPENDENCY_DIR=""    # where installs and builds go (empty = CMake default)
 USE_DEPENDENCY=()    # dependencies / modules to enable in the build
 TARGETS=()           # specific build targets (empty = build everything)
 CONFIGURE_ONLY=0     # 1 = configure only, skip the build step (--target none)
+SANITIZER=()         # sanitizers to enable (empty = none)
 
 # Prefixes of the CMake definitions used by Cognitive.
 USE_PREFIX="COGNITIVE_USE"
@@ -55,6 +56,7 @@ SUPPORTED_USE=(blas lapack eigen onednn vision learn)
 SUPPORTED_INSTALL=(all spdlog stb_image eigen blas lapack onednn ffmpeg)
 SUPPORTED_FORCE=(all spdlog stb_image eigen blas lapack onednn ffmpeg)
 SUPPORTED_ROOT=(spdlog stb_image eigen blas lapack onednn ffmpeg)
+SUPPORTED_SANITIZER=(address thread undefined)
 
 # ==========================================
 # Help Message
@@ -150,6 +152,12 @@ EXAMPLES:
         --force-install spdlog,stb_image \
         --use-dependency blas,lapack,eigen,onednn,vision,learn \
         --target test,benchmark
+
+SANITIZER:
+    --sanitizer <name1,name2>
+        Enable sanitizers for tests and examples. address and thread cannot be combined.
+        Supported: address, thread, undefined
+        Example: --sanitizer address,undefined
 EOF
 }
 
@@ -248,7 +256,13 @@ while [[ $# -gt 0 ]]; do
             DEPENDENCY_DIR="$2"
             shift 2
             ;;
-
+            
+        --sanitizer)
+            require_value "$@"
+            IFS=',' read -ra SANITIZER <<< "$2"
+            shift 2
+            ;;
+            
         --help)
             show_help
             exit 0
@@ -305,6 +319,14 @@ for entry in "${DEPENDENCY_ROOT[@]+"${DEPENDENCY_ROOT[@]}"}"; do
     fi
 done
 
+for san in "${SANITIZER[@]+"${SANITIZER[@]}"}"; do
+    if ! contains "$san" "${SUPPORTED_SANITIZER[@]}"; then
+        echo "Error: unsupported sanitizer for --sanitizer: $san"
+        echo "Supported: ${SUPPORTED_SANITIZER[*]}"
+        exit 1
+    fi
+done
+
 # ==========================================
 # Compose CMake Arguments
 # ==========================================
@@ -312,7 +334,14 @@ done
 # The script directory is treated as the project root, and each build type
 # gets its own folder (build/Release, build/Debug) so they never mix.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BUILD_DIR="${SCRIPT_DIR}/build/${BUILD_TYPE}"
+
+SANITIZER_LIST=""
+SANITIZER_SUFFIX=""
+if [[ ${#SANITIZER[@]} -gt 0 ]]; then
+    SANITIZER_LIST="$(IFS=,; echo "${SANITIZER[*]}")"
+    SANITIZER_SUFFIX="-${SANITIZER_LIST//,/+}"
+fi
+BUILD_DIR="${SCRIPT_DIR}/build/${BUILD_TYPE}${SANITIZER_SUFFIX}"
 
 # Base arguments: source dir, build dir, and build type.
 CMAKE_ARGS=(
@@ -348,6 +377,10 @@ done
 for entry in "${DEPENDENCY_ROOT[@]+"${DEPENDENCY_ROOT[@]}"}"; do
     CMAKE_ARGS+=("-DCOGNITIVE_$(to_upper "${entry%%=*}")_ROOT=${entry#*=}")
 done
+
+if [[ -n "$SANITIZER_LIST" ]]; then
+    CMAKE_ARGS+=("-DCOGNITIVE_SANITIZER=${SANITIZER_LIST}")
+fi
 
 # --dependency-dir -> -DCOGNITIVE_DEPENDENCY_DIR=path
 if [[ -n "$DEPENDENCY_DIR" ]]; then

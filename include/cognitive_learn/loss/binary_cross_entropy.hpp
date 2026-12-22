@@ -27,6 +27,7 @@
 #include <cognitive/ops/clamp.hpp>          // clamp()
 #include <cognitive/ops/reduce.hpp>         // sum(), mean()
 #include <cognitive/ops/unary_math.hpp>     // exp(), log(), abs()
+#include <cognitive/properties/numeric_traits.hpp>
 #include <cognitive/tensor/core.hpp>        // tensor, operator +, -, *
 #include <cognitive_learn/loss/reduction.hpp>
 #include <cognitive_learn/module.hpp>
@@ -42,7 +43,7 @@ namespace cognitive::learn::loss {
                                                        cognitive::shape_text(target.shape()));
         }
 
-        const T eps = std::numeric_limits<T>::epsilon();
+        const T eps = cognitive::properties::epsilon<T>();
         const tensor<T> p = cognitive::clamp(prediction, eps, T{1} - eps);
         const tensor<T> one = tensor<T>::ones_like(target);
         const tensor<T> per_element = -(target * p.log() + (one - target) * (one - p).log());

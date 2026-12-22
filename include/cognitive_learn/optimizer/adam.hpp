@@ -20,9 +20,14 @@
  *
  * The decay is applied to `p` directly, not through `g`, so it is not rescaled by `v`. That is what
  * makes it AdamW rather than Adam with an L2 term. b1^t and b2^t are running products, so no `pow`.
+ *
+ * `opt.save("adam")` and `opt.load("adam")` keep the hyperparameters and, for every parameter, `m`, `v`,
+ * `b1_pow` and `b2_pow` in `adam.copt`, so training resumes exactly where it stopped.
  */
 
+#include <cmath>
 #include <cstddef>
+#include <string_view>
 #include <vector>
 
 #include <cognitive/tensor/tensor.hpp>
@@ -57,6 +62,56 @@ namespace cognitive::learn::optimizer {
 
         public:
         using base::base;
+
+        /// Name of this optimizer in a `.copt` file.
+        static constexpr std::string_view kind = "adam";
+
+        /// Calls `f(name, value)` for every hyperparameter. Used by `save` and `load`.
+        template<class F>
+        static void visit_config(adam_config<T>& config, F&& f) {
+            f("learning_rate", config.learning_rate);
+            f("beta1", config.beta1);
+            f("beta2", config.beta2);
+            f("eps", config.eps);
+            f("weight_decay", config.weight_decay);
+        }
+
+        /// The state tensors of parameter `k`: `m`, `v`, and the running products `b1_pow` and `b2_pow` as 0-d tensors. Used by `save`.
+        std::vector<state_slot<T>> export_state(std::size_t k) const {
+            const state& s = state_[k];
+            std::vector<state_slot<T>> slots;
+            slots.push_back(state_slot<T>{"m", s.m});
+            slots.push_back(state_slot<T>{"v", s.v});
+            slots.push_back(state_slot<T>{"b1_pow", tensor<T>::full(shape_t{}, s.b1_pow)});
+            slots.push_back(state_slot<T>{"b2_pow", tensor<T>::full(shape_t{}, s.b2_pow)});
+            return slots;
+        }
+
+        /// Checks `slots` against the parameters, then replaces the state. Used by `load`.
+        void import_state(const adam_config<T>&, std::vector<std::vector<state_slot<T>>>& slots, std::string_view source) {
+            for (std::size_t k = 0; k < this->params_.size(); ++k) {
+                base::expect_slots(slots[k], {"m", "v", "b1_pow", "b2_pow"}, k, source);
+                const shape_t& shape = this->params_[k]->shape();
+                base::expect_shape(base::slot(slots[k], "m"), shape, "m", k, source);
+                base::expect_shape(base::slot(slots[k], "v"), shape, "v", k, source);
+                base::expect_shape(base::slot(slots[k], "b1_pow"), shape_t{}, "b1_pow", k, source);
+                base::expect_shape(base::slot(slots[k], "b2_pow"), shape_t{}, "b2_pow", k, source);
+                for (std::string_view name : {"b1_pow", "b2_pow"}) {
+                    const T power = base::slot(slots[k], name).at({});
+                    if (!std::isfinite(power) || power < T{0} || power > T{1}) {
+                        log::raise<log::code::io_mismatch>("optimizer::load()", source,
+                                                           fmt::format("the state '{}' of parameter {} must be a power of a decay between 0 and 1", name, k));
+                    }
+                }
+            }
+            for (std::size_t k = 0; k < this->params_.size(); ++k) {
+                state& s = state_[k];
+                s.m = base::slot(slots[k], "m");
+                s.v = base::slot(slots[k], "v");
+                s.b1_pow = base::slot(slots[k], "b1_pow").at({});
+                s.b2_pow = base::slot(slots[k], "b2_pow").at({});
+            }
+        }
 
         /**
          * @brief Registers a parameter and allocates its zero state.

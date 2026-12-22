@@ -11,6 +11,7 @@
 #include <cognitive/backend/det_product.hpp>
 #include <cognitive/ops/functors.hpp>
 #include <cognitive/ops/unary_math.hpp>
+#include <cognitive/properties/numeric_traits.hpp>
 
 /**
  * @file linalg_native.hpp
@@ -104,7 +105,7 @@ namespace cognitive::backend {
         static bool jacobi_tall(std::size_t m, std::size_t n, std::vector<T>& w, std::vector<T>& v) {
             v.assign(n * n, T{});
             for (std::size_t i = 0; i < n; ++i) v[i * n + i] = T{1};
-            const T eps = static_cast<T>(std::numeric_limits<T>::epsilon());
+            const T eps = properties::epsilon<T>();
             // Rotations keep the Frobenius norm, so it is the scale of the whole matrix. A column below
             // `negligible` is rounding noise (rank deficiency): rotating against it never reaches the
             // relative test below, and the sweeps would run out. It is the same floor `svd_tall` uses
@@ -166,7 +167,7 @@ namespace cognitive::backend {
             s.assign(n, T{});
             u.assign(m * n, T{});
             v.assign(n * n, T{});
-            const T eps = static_cast<T>(std::numeric_limits<T>::epsilon());
+            const T eps = properties::epsilon<T>();
             const T floor_value = static_cast<T>(eps * static_cast<T>(std::max(m, n)) * (n ? norms[order[0]] : T{}));
             std::vector<std::size_t> missing;
             for (std::size_t k = 0; k < n; ++k) {
