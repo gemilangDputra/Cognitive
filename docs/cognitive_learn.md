@@ -1,5 +1,7 @@
 # Cognitive Learn
 
+New to the module? Start with [Get Started with Cognitive Learn](cognitive_learn/get-started.md).
+
 Neural networks, losses, optimisers and text tokenisation on top of Cognitive's tensor and autograd.
 Everything here is built from the tensor API: a layer is a function of tensors, and the backward pass is
 the autograd engine's job, so no layer writes its own gradient.
@@ -8,9 +10,9 @@ the autograd engine's job, so no layer writes its own gradient.
 > still change, and it has not yet been verified on every platform. Use it for experiments and learning.
 
 - [Requirements and build](#requirements-and-build)
-- [Quick start](#quick-start)
 - [Concepts](#concepts)
 - [Layers and containers](#layers-and-containers)
+- [Convolution functions](#convolution-functions)
 - [Functional](#functional)
 - [Activations](#activations)
 - [Losses](#losses)
@@ -53,85 +55,6 @@ target_link_libraries(my_app PRIVATE cognitive::learn)
 The headers are in `include/cognitive_learn/` and are included with the `cognitive_learn/` prefix, for example
 `#include <cognitive_learn/nn/trainer.hpp>`.
 
-## Quick start
-
-This program trains a small network to tell five clusters apart. The clusters sit on a line, one per class:
-
-```cpp
-#include <cognitive_learn/nn/containers/sequential.hpp>
-#include <cognitive_learn/nn/layers/linear.hpp>
-#include <cognitive_learn/nn/layers/relu.hpp>
-#include <cognitive_learn/nn/layers/softmax.hpp>
-#include <cognitive_learn/nn/trainer.hpp>
-#include <cognitive_learn/optimizer/sgd.hpp>
-#include <cognitive_learn/loss/categorical_cross_entropy.hpp>
-
-#include <cstdio>
-#include <random>
-#include <vector>
-
-using namespace cognitive;
-using namespace cognitive::learn;
-
-// Five clusters centred at -4, -2, 0, 2, 4. Input {1, 1}, one-hot target {5, 1}.
-std::vector<nn::sample<float>> make_clusters(std::size_t per_class, float std_dev, unsigned seed) {
-    std::mt19937 rng{seed};
-    std::normal_distribution<float> noise(0.0f, std_dev);
-    std::vector<nn::sample<float>> data;
-    for (int c = 0; c < 5; ++c) {
-        const float centre = -4.0f + 2.0f * static_cast<float>(c);
-        for (std::size_t i = 0; i < per_class; ++i) {
-            std::vector<float> x{centre + noise(rng)};
-            std::vector<float> onehot(5, 0.0f);
-            onehot[c] = 1.0f;
-            data.push_back({tensor<float>::from_flat({1, 1}, x), tensor<float>::from_flat({5, 1}, onehot)});
-        }
-    }
-    return data;
-}
-
-int main() {
-    cognitive::random::seed(42);   // reproducible initial weights
-    const auto train = make_clusters(200, 0.4f, 1);
-    const auto test = make_clusters(50, 0.4f, 2);
-
-    nn::sequential model{nn::linear<float>(1, 16), nn::relu<float>{},
-                         nn::linear<float>(16, 5), nn::softmax<float>(0)};
-
-    auto loss = [](const tensor<float>& p, const tensor<float>& t) {
-        return loss::categorical_cross_entropy(p, t, loss::reduction::mean, 0);
-    };
-    optimizer::sgd<float> opt(optimizer::sgd_config<float>{0.1f, 0.9f});
-
-    nn::trainer trainer(model, loss, opt);
-    std::mt19937 rng{7};
-    const auto losses = trainer.fit(train, 30, 16, rng);
-    std::printf("loss: %.4f -> %.4f\n", losses.front(), losses.back());
-
-    const auto m = trainer.evaluate(test, 16);
-    std::printf("test loss %.4f, accuracy %.1f%%\n", m.loss, 100.0 * m.accuracy);
-    std::printf("class of x = 1.5: %d\n", trainer.predict(tensor<float>::from_flat({1, 1}, std::vector<float>{1.5f})));
-}
-```
-
-Output with these settings:
-
-```text
-loss: 0.5992 -> 0.0662
-test loss 0.0287, accuracy 99.6%
-class of x = 1.5: 3
-```
-
-The class is the index of the largest output, counted from 0. `x = 1.5` is closest to the centre 2, which is class 3.
-
-**Reading the example:**
-
-1. **Data.** Each sample is a pair of tensors. The input is `{features, 1}`, and the target is `{classes, 1}`, one-hot.
-2. **Model.** `sequential` runs the layers in order. The network has one input feature, a hidden layer of 16 units, and five outputs. `softmax(0)` turns the five outputs into probabilities that sum to 1 for each sample.
-3. **Loss.** The loss gets the probabilities and the target. `0` is the dimension that holds the classes.
-4. **Optimiser.** SGD with learning rate 0.1 and momentum 0.9.
-5. **Trainer.** It registers the model's parameters with the optimiser, then runs training, evaluation and prediction.
-
 ## Concepts
 
 **Layout.** `nn::batch_layout` says where the batch dimension sits.
@@ -149,7 +72,7 @@ The class is the index of the largest output, counted from 0. `x = 1.5` is close
 
 **Layers and functional.** Every new operation comes in two forms. `learn::functional::xxx(...)` is a plain function that takes all its inputs (parameters and running statistics included). `nn::xxx<T>` is the layer: it derives from `nn::module`, owns its parameters, and calls the function. See [Functional](#functional).
 
-**Autograd.** Layers only describe the forward computation. `loss.backward()` fills in the gradients of every parameter with `requires_grad`, and the optimiser's `step()` uses them. See the [core autograd section](../../README.md#autograd).
+**Autograd.** Layers only describe the forward computation. `loss.backward()` fills in the gradients of every parameter with `requires_grad`, and the optimiser's `step()` uses them. See the [core get started](cognitive/get-started.md).
 
 **Errors.** Problems are reported through the core log system with a stable code (1001–1055 for this module; the convolution layers also report the core codes 420–426). A message has the form `Cognitive Error in <place>() due to ...`.
 
@@ -187,7 +110,7 @@ auto y = c(x);   // x {2, L} -> y {8, L}, or x {N, 2, L} -> y {N, 8, L}
 
 - Output length: `L_out = (L + 2·padding - dilation · (kernel - 1) - 1) / stride + 1`.
 - Weight `{out, in / groups, kernel}`, bias `{out}`.
-- The forward pass calls the core `cognitive::conv1d` on the whole batch, so it runs on oneDNN, BLAS or the native kernel like any convolution (see the [core README](../../README.md#convolution)).
+- The forward pass calls `cognitive::conv1d` on the whole batch, so it runs on oneDNN, BLAS or the native kernel like any convolution (see [Convolution functions](#convolution-functions)).
 
 ### conv2d and conv3d
 
@@ -204,7 +127,7 @@ auto y = c(x);   // x {N, 3, H, W} -> y {N, 16, H_out, W_out}; x {3, H, W} works
 
 ### Convolution backend
 
-The second template argument of the convolution layers is a backend selector, the same ones as the core ops (`cognitive::conv2d<backend::onednn>(x, w, b)`):
+The second template argument of the convolution layers is a backend selector, the same ones as the core ops use (`cognitive::conv2d<backend::onednn>(x, w, b)`):
 
 ```cpp
 namespace backend = cognitive::backend;
@@ -227,6 +150,47 @@ auto loss = [](const tensor<float>& p, const tensor<float>& t) {
 };
 nn::trainer trainer(model, loss, opt, batch_layout::batch_first);
 // samples: input {1, 8, 8} (no batch dimension), target {2}
+```
+
+## Convolution functions
+
+`conv1d`, `conv2d` and `conv3d` are functions of this module (`#include <cognitive_learn/functional/convolution.hpp>`, `-DCOGNITIVE_USE_LEARN=ON`). They are operations with stride, zero padding, dilation, groups, an optional bias, and autograd for the input, the weight and the bias. Like the deep-learning libraries, "convolution" is cross-correlation: the kernel is not flipped.
+
+```cpp
+#include <cognitive_learn/functional/convolution.hpp>
+using namespace cognitive;
+
+auto x = tensor<float>::randn({8, 3, 32, 32});          // {N, C_in, H, W}; {C_in, H, W} works too
+auto w = tensor<float>::randn({16, 3, 3, 3});           // {C_out, C_in / groups, KH, KW}
+auto b = tensor<float>::zeros({16});                    // {C_out}, optional
+
+auto y = conv2d(x, w);                                              // {8, 16, 30, 30}
+auto z = conv2d(x, w, b, {.stride = {2, 2}, .padding = {1, 1}});    // {8, 16, 16, 16}
+auto d = conv2d(x, w, {.dilation = {2, 2}});                        // options without a bias
+auto o = conv2d<backend::onednn>(x, w, b);                          // a named backend (strict)
+```
+
+The options are `conv_options<D>` (`conv1d_options`, `conv2d_options`, `conv3d_options`): `stride`, `padding` and `dilation` hold one value per spatial dimension, `groups` is one number (`groups == C_in == C_out` is a depthwise convolution). The output extent is `(in + 2·padding − dilation·(kernel − 1) − 1) / stride + 1`. Wrong ranks, channel counts, groups, stride or dilation below 1, and a padded input smaller than the dilated kernel are reported with codes 420–426.
+
+Backend selection works as for `matmul`, for the forward pass and for both gradients:
+
+| Selector | Convolution |
+|---|---|
+| `backend::automatic` | oneDNN for `float`, then BLAS for `float` and `double` (each only when compiled in, enabled and the problem has at least `backend::onednn_min_conv_work` / `backend::blas_min_conv_work` multiply-adds), then native |
+| `backend::native` | Direct kernels, parallel over output channels; any element type with `+` and `*` |
+| `backend::blas` | im2col + one `gemm` per sample and group (`float`, `double`); needs memory for the unfolded input |
+| `backend::onednn` | oneDNN convolution with its preferred memory format (`float`); primitives are cached per thread and shape |
+| `backend::eigen`, `backend::lapack` | Report an error: they have no convolution |
+
+`backend::enable_onednn(false)` and `backend::enable_blas(false)` steer `automatic` at run time, and `backend::last_used()` tells which backend ran. The gradients are plain tensors: the backward pass of a convolution is not itself differentiable.
+
+The module is laid out like this:
+
+```text
+include/cognitive_learn/
+  functional/           public operations; *_plan.hpp holds options and shape rules
+  kernel/{impl,native,blas,onednn,dispatch}/
+  activation/  nn/  loss/  optimizer/  text/
 ```
 
 ## Functional
@@ -433,7 +397,7 @@ A `.copt` file is made like a `.cten` file: a magic number (`43 4F 50 54`, "COPT
 | Hyperparameters | by name: `learning_rate`, `momentum`; `beta1`, `beta2`, `eps`, `weight_decay`; `alpha`, `eps` |
 | Parameters | their number, then the state of each as named tensors (complete `.cten` records) |
 
-The state tensors are `velocity` for `sgd` with momentum, `m`, `v`, `b1_pow` and `b2_pow` for `adam`, and `square_avg` for `rmsprop`. The parameters themselves are not in the file: they belong to the model (see the [core README](../../README.md#save-and-load) for saving tensors).
+The state tensors are `velocity` for `sgd` with momentum, `m`, `v`, `b1_pow` and `b2_pow` for `adam`, and `square_avg` for `rmsprop`. The parameters themselves are not in the file: they belong to the model (see the [core README](cognitive.md#save-and-load) for saving tensors).
 
 - **Same kind.** Loading a file saved from another kind of optimiser, or from another element type, raises `std::invalid_argument`. So does a different number of parameters, or a state whose shape does not match the parameter (`io_optimizer`, `io_dtype`, `io_mismatch`).
 - **The file wins.** The hyperparameters of the file replace those of the optimiser, so a fresh optimiser built with any config resumes with the saved one.
@@ -445,6 +409,16 @@ The state tensors are `velocity` for `sgd` with momentum, `m`, `v`, `b1_pow` and
 
 `nn::trainer(model, loss, optimizer)` runs the training loop. The model, loss and optimiser are checked by
 concepts (`trainable_model`, `loss_function`, `optimizer_like`), so you can pass any type that fits.
+
+The concepts are public, in `<cognitive_learn/nn/concepts.hpp>` (`trainer.hpp` includes it). Use them to
+constrain your own training loop or to check your own types:
+
+```cpp
+static_assert(nn::loss_function<my_loss, float>);
+
+template<nn::trainable_model<float> Model>
+void freeze_report(Model& model);
+```
 
 | Method | Does |
 |---|---|
@@ -505,7 +479,7 @@ ctest --test-dir build/Release --output-on-failure -R "learn|optimizer|nn_"
 
 - **Experimental.** Interfaces may change between versions.
 - **Layout is not checked.** The layers and the trainer of one model must use the same `batch_layout`; a mismatch shows up as a shape error or a wrong result.
-- **No model saving yet.** Optimisers have `save` and `load` (`.copt`). Models have no `state_dict` yet: a single tensor can be saved with `cognitive::save` (see the [core README](../../README.md#save-and-load)), for example each entry of `model.parameters()`, but the file does not record which layer it belongs to.
+- **No model saving yet.** Optimisers have `save` and `load` (`.copt`). Models have no `state_dict` yet: a single tensor can be saved with `cognitive::save` (see the [core README](cognitive.md#save-and-load)), for example each entry of `model.parameters()`, but the file does not record which layer it belongs to.
 - **Modes need `nn::module`.** `train()` / `eval()` reach layers that derive from `nn::module` (or have `train(bool)`). A custom layer without them stays in whatever mode it implements itself.
 - **Batch norm needs a real batch.** In training mode it needs more than one value per channel, so `trainer::update` with a batch of one sample reports an error.
 - **Tested environments.** The tests pass in the development environment. They have not been run on every platform.

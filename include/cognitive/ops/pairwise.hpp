@@ -35,7 +35,6 @@ namespace cognitive {
     template<backend::selector B = backend::automatic, typename T> requires properties::can_order<T>
     tensor<T> minimum(const tensor<T>& a, const tensor<T>& b) { return detail::pairwise_impl<B, false>(a, b, "minimum()"); }
 
-    /// With a scalar: `maximum(x, 0.f)` is `relu`.
     template<backend::selector B = backend::automatic, typename T, typename S>
         requires (!properties::tensor_like<S> && std::convertible_to<S, T> && properties::can_order<T>)
     tensor<T> maximum(const tensor<T>& a, const S& s) { return maximum<B>(a, tensor<T>::full({}, detail::scalar_to<T>(s, "maximum()"))); }

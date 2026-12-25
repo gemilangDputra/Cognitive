@@ -41,10 +41,18 @@ static void values() {
                                 static_cast<double>(gelu_ref(0.5)), static_cast<double>(gelu_ref(2))});
     CHECK_VALUES(act::gelu(tensor<double>({8.0})), {8.0});
 
-    // sigmoid: the reference values, and the same result as the core function it forwards to
+    // sigmoid: the reference values, no overflow, in place
     CHECK_VALUES(act::sigmoid(x), {1 / (1 + std::exp(2.0)), 1 / (1 + std::exp(0.5)), 0.5, 1 / (1 + std::exp(-0.5)),
                                    1 / (1 + std::exp(-2.0))});
-    CHECK(test::same_values(act::sigmoid(x), cognitive::sigmoid(x), 0));
+    CHECK_VALUES(act::sigmoid(tensor<double>({-800.0, 800.0})), {0, 1});
+    auto y = x.copy();
+    act::sigmoid_(y);
+    CHECK(test::same_values(y, act::sigmoid(x), 0));
+
+    tensor<double> u({0.4}, autograd::requires_grad);
+    act::sigmoid(u).sum().backward();
+    const double s = 1 / (1 + std::exp(-0.4));
+    CHECK(std::abs(u.grad()->item() - s * (1 - s)) < 1e-12);
 
     // NaN propagates through relu and gelu
     tensor<double> n({std::numeric_limits<double>::quiet_NaN()});
@@ -122,6 +130,19 @@ static void backends() {
 
     // gelu has no Eigen kernel; the explicit form reports it
     CHECK_THROWS(act::gelu<be::eigen>(small), std::exception);
+
+    if constexpr (cfg::has_eigen) {
+        CHECK(test::same_values(act::relu<be::eigen>(big), act::relu<be::native>(big), 0));
+        CHECK(be::last_used() == be::kind::eigen);
+        CHECK(test::same_values(act::sigmoid<be::eigen>(big), act::sigmoid<be::native>(big), 1e-6));
+        CHECK(be::last_used() == be::kind::eigen);
+        auto in_place = big.copy();
+        be::enable_onednn(false);
+        act::sigmoid_(in_place);
+        CHECK(be::last_used() == be::kind::eigen);
+        be::enable_onednn(true);
+        CHECK(test::same_values(in_place, act::sigmoid<be::native>(big), 1e-6));
+    }
 
     if constexpr (cfg::has_onednn) {
         // oneDNN: softmax, relu, gelu, tanh, sigmoid on float

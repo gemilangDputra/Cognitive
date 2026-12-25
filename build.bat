@@ -44,6 +44,8 @@ set "TARGETS="
 set "ROOT_ARGS="
 set "DEPENDENCY_DIR="
 set "CONFIGURE_ONLY=0"
+set "INSTALL=0"
+set "PREFIX="
 
 rem Prefixes of the CMake definitions used by Cognitive.
 set "USE_PREFIX=COGNITIVE_USE"
@@ -73,6 +75,20 @@ if /i "!ARG!"=="--release" (
 )
 if /i "!ARG!"=="--debug" (
     set "BUILD_TYPE=Debug"
+    shift
+    goto :parse
+)
+if /i "!ARG!"=="--install" (
+    set "INSTALL=1"
+    shift
+    goto :parse
+)
+if /i "!ARG!"=="--prefix" (
+    call :require_value "!ARG!" "%~2"
+    if errorlevel 1 exit /b 1
+    set "PREFIX=%~2"
+    set "PREFIX=!PREFIX:\=/!"
+    shift
     shift
     goto :parse
 )
@@ -179,8 +195,32 @@ set "SAN_SUFFIX="
 if defined SANITIZER_LIST set "SAN_SUFFIX=-!SANITIZER_LIST:,=+!"
 set "BUILD_DIR=!SCRIPT_DIR!/build/!BUILD_TYPE!!SAN_SUFFIX!"
 
+rem --install: library only, in its own build directory.
+if "!INSTALL!"=="1" (
+    set "CONFLICT="
+    if "!CONFIGURE_ONLY!"=="1" set "CONFLICT=1"
+    if defined TARGETS set "CONFLICT=1"
+    if defined SANITIZER_LIST set "CONFLICT=1"
+    if defined CONFLICT (
+        echo Error: --install cannot be combined with --target or --sanitizer.
+        exit /b 1
+    )
+    set "BUILD_DIR=!BUILD_DIR!-install"
+) else if defined PREFIX (
+    echo Error: --prefix needs --install.
+    exit /b 1
+)
+
 rem Base arguments: source dir, build dir, and build type.
 set "CMAKE_ARGS=-S "!SCRIPT_DIR!" -B "!BUILD_DIR!" -DCMAKE_BUILD_TYPE=!BUILD_TYPE!"
+
+if "!INSTALL!"=="1" (
+    set "CMAKE_ARGS=!CMAKE_ARGS! -DCOGNITIVE_INSTALL=ON"
+    for %%P in (TESTS EXAMPLES PLAYGROUND VISION_TESTS VISION_EXAMPLES LEARN_TESTS WAVE_TESTS WAVE_EXAMPLES) do (
+        set "CMAKE_ARGS=!CMAKE_ARGS! -DCOGNITIVE_BUILD_%%P=OFF"
+    )
+    if defined PREFIX set "CMAKE_ARGS=!CMAKE_ARGS! -DCMAKE_INSTALL_PREFIX="!PREFIX!""
+)
 
 rem Only pass -G when the user picked a generator.
 if defined GENERATOR set "CMAKE_ARGS=!CMAKE_ARGS! -G "!GENERATOR!""
@@ -274,6 +314,11 @@ if errorlevel 1 exit /b 1
 
 echo(
 echo ==^> Build finished: !BUILD_DIR!
+
+if "!INSTALL!"=="1" (
+    cmake --install "!BUILD_DIR!" --config !BUILD_TYPE!
+    if errorlevel 1 exit /b 1
+)
 exit /b 0
 
 rem ==========================================
@@ -436,6 +481,16 @@ echo     --sanitizer ^<name1,name2^>
 echo         Enable sanitizers for tests and examples. address and thread cannot be combined.
 echo         Supported: address, thread, undefined
 echo         Example: --sanitizer address,undefined
+echo(
+echo INSTALL:
+echo     --install
+echo         Build the library only and install it. Uses its own build directory
+echo         build/^<type^>-install. See docs/INSTALL.md.
+echo(
+echo     --prefix ^<path^>
+echo         Where --install puts the files. The CMake default on Windows is under
+echo         Program Files, which needs an administrator prompt.
+echo         Example: --prefix "C:\libs\cognitive"
 echo(
 echo GENERAL OPTIONS:
 echo     --help

@@ -47,16 +47,4 @@ namespace cognitive::functor {
             return detail_extra::apply(x, [](const auto& v) { return std::remove_cvref_t<decltype(v)>{1} / v; });
         }
     };
-    struct sigmoid {
-        static constexpr backend::eigen_unary eigen_op = backend::eigen_unary::sigmoid;
-        static constexpr backend::unary_alg alg = backend::unary_alg::logistic;
-        template<class T> T operator()(const T& x) const {
-            return detail_extra::apply(x, [](const auto& v) {
-                using F = std::remove_cvref_t<decltype(v)>;
-                if (v >= F{0}) return F{1} / (F{1} + std::exp(-v));
-                const F e = std::exp(v);                                   // never overflows; NaN stays NaN
-                return e / (F{1} + e);
-            });
-        }
-    };
 }

@@ -39,6 +39,7 @@ include(managers/TargetManager)
 include(managers/ModuleManager)
 include(managers/DevelopmentManager)
 include(managers/SummaryManager)
+include(managers/InstallManager)
 
 # Compiler defaults apply to the whole build tree, so they are set here, in
 # directory scope, before any target is created.
@@ -79,6 +80,7 @@ if(COGNITIVE_BUILD_TESTS OR COGNITIVE_BUILD_VISION_TESTS OR COGNITIVE_BUILD_LEAR
 endif()
 
 cognitive_setup_modules()
+cognitive_setup_install()
 cognitive_setup_development()
 
 cognitive_print_summary()

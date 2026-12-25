@@ -19,6 +19,7 @@ namespace cognitive {
             log::raise<log::code::grad_needs_float>("requires_grad");
         } else {
             grad_fn_ = std::make_shared<autograd::accumulate_node<T>>();
+            data_->set_leaf(true);
         }
     }
 
@@ -32,6 +33,7 @@ namespace cognitive {
         } else if (grad_fn_) {
             if (!grad_fn_->is_leaf()) log::raise<log::code::requires_grad_nonleaf>("set_requires_grad()");
             grad_fn_.reset();
+            data_->set_leaf(false);
         }
     }
 
@@ -61,7 +63,7 @@ namespace cognitive {
     void tensor<T>::backward(bool retain_graph) requires properties::fractional_number<T> {
         if (!grad_fn_) log::raise<log::code::backward_no_grad>("backward()");
         if (size_ != 1) log::raise<log::code::backward_non_scalar>("backward()", shape_text(geo_.shape));
-        autograd::run_backward(grad_fn_, ones(geo_.shape), retain_graph);
+        autograd::run_backward(autograd::access::current(*this, "backward()"), ones(geo_.shape), retain_graph);
     }
 
     template<typename T>
@@ -70,6 +72,6 @@ namespace cognitive {
         if (grad.shape() != geo_.shape) {
             log::raise<log::code::backward_shape>("backward()", shape_text(grad.shape()), shape_text(geo_.shape));
         }
-        autograd::run_backward(grad_fn_, grad, retain_graph);
+        autograd::run_backward(autograd::access::current(*this, "backward()"), grad, retain_graph);
     }
 }

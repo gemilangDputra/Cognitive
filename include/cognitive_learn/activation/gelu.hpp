@@ -15,30 +15,15 @@
  */
 
 #include <cmath>
-#include <type_traits>
 
-#include <cognitive/backend/algorithms.hpp>   // unary_alg
 #include <cognitive/backend/selection.hpp>    // selector, automatic
-#include <cognitive/ops/unary_extra.hpp>      // functor::detail_extra::apply
 #include <cognitive/ops/unary_math.hpp>       // detail::math_unary
 #include <cognitive/properties/is_can_math.hpp>
 #include <cognitive/tensor/core.hpp>
+#include <cognitive_learn/kernel/impl/activation.hpp>
 #include <cognitive_learn/module.hpp>
 
 namespace cognitive::learn::activation {
-    namespace detail {
-        /// Exact GELU, `0.5 x (1 + erf(x / sqrt 2))`.
-        struct gelu {
-            static constexpr backend::unary_alg alg = backend::unary_alg::gelu_erf;
-            template<class T> T operator()(const T& x) const {
-                return cognitive::functor::detail_extra::apply(x, [](const auto& v) {
-                    using F = std::remove_cvref_t<decltype(v)>;
-                    return F{1} / F{2} * v * (F{1} + std::erf(v / std::sqrt(F{2})));
-                });
-            }
-        };
-    }
-
     /// Exact GELU, `x * Phi(x)`. oneDNN (eltwise gelu_erf) runs it on large packed `float` tensors under `automatic`.
     template<backend::selector B = backend::automatic, typename T> requires properties::can_float_math<T>
     tensor<T> gelu(const tensor<T>& a) {

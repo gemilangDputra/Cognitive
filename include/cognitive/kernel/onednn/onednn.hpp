@@ -75,10 +75,7 @@ namespace cognitive::backend {
                 case unary_alg::exp:    return dnnl::algorithm::eltwise_exp;
                 case unary_alg::log:    return dnnl::algorithm::eltwise_log;
                 case unary_alg::square: return dnnl::algorithm::eltwise_square;
-                case unary_alg::relu:     return dnnl::algorithm::eltwise_relu;
-                case unary_alg::tanh:     return dnnl::algorithm::eltwise_tanh;
-                case unary_alg::logistic: return dnnl::algorithm::eltwise_logistic;
-                case unary_alg::gelu_erf: return dnnl::algorithm::eltwise_gelu_erf;
+                case unary_alg::tanh:   return dnnl::algorithm::eltwise_tanh;
                 default:                  return dnnl::algorithm::eltwise_clip_v2;
             }
         }
@@ -197,14 +194,15 @@ namespace cognitive::backend {
         }
     }
 
-    /// `out[i] = op(in[i])` for `n` packed elements (`alpha`/`beta`: the bounds of `clip`).
-    inline bool eltwise(unary_alg alg, const float* in, float* out, std::size_t n, float alpha = 0,
+    /// `out[i] = kind(in[i])` for `n` packed elements, `kind` any oneDNN eltwise algorithm. A module with an
+    /// operation of its own (one the core has no `unary_alg` for) calls this from its functor.
+    inline bool eltwise(dnnl::algorithm kind, const float* in, float* out, std::size_t n, float alpha = 0,
                         float beta = 0) noexcept {
         using namespace detail_onednn;
-        if (alg == unary_alg::none || n == 0) return false;
+        if (n == 0) return false;
         try {
             const dnnl::memory::desc md({static_cast<std::int64_t>(n)}, dnnl::memory::data_type::f32, {1});
-            std::string key = std::string("eltwise:") + std::to_string(static_cast<int>(alg)) + ':';
+            std::string key = std::string("eltwise:") + std::to_string(static_cast<int>(kind)) + ':';
             append(key, static_cast<std::int64_t>(n));
             std::uint32_t abits, bbits;
             std::memcpy(&abits, &alpha, sizeof abits);
@@ -213,7 +211,7 @@ namespace cognitive::backend {
             append(key, bbits);
             auto& prim = cached<dnnl::eltwise_forward>(key, [&] {
                 return dnnl::eltwise_forward(dnnl::eltwise_forward::primitive_desc(
-                    engine(), dnnl::prop_kind::forward_inference, algorithm_of(alg), md, md, alpha, beta));
+                    engine(), dnnl::prop_kind::forward_inference, kind, md, md, alpha, beta));
             });
             dnnl::memory sm(md, engine(), const_cast<float*>(in));
             dnnl::memory dm(md, engine(), out);
@@ -225,6 +223,13 @@ namespace cognitive::backend {
         } catch (const std::bad_alloc&) {
             return false;
         }
+    }
+
+    /// The same for the core's own operations.
+    inline bool eltwise(unary_alg alg, const float* in, float* out, std::size_t n, float alpha = 0,
+                        float beta = 0) noexcept {
+        if (alg == unary_alg::none) return false;
+        return eltwise(detail_onednn::algorithm_of(alg), in, out, n, alpha, beta);
     }
 #endif
 }

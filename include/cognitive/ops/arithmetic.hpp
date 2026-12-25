@@ -32,9 +32,8 @@
 
 namespace cognitive {
     namespace detail {
-        template<backend::selector B, typename T>
-        tensor<T> add_impl(const tensor<T>& a, const tensor<T>& b, std::string_view where) {
-            tensor<T> out = binary_apply<B>(a, b, functor::plus{}, where);
+        template<typename T>
+        void add_record(tensor<T>& out, const tensor<T>& a, const tensor<T>& b) {
             if constexpr (autograd::differentiable<T>) {
                 if (autograd::needs_graph(a, b)) {
                     autograd::record(out, "Add", std::array{&a, &b},
@@ -46,12 +45,17 @@ namespace cognitive {
                         });
                 }
             }
-            return out;
         }
 
         template<backend::selector B, typename T>
-        tensor<T> sub_impl(const tensor<T>& a, const tensor<T>& b, std::string_view where) {
-            tensor<T> out = binary_apply<B>(a, b, functor::minus{}, where);
+        tensor<T> add_impl(const tensor<T>& a, const tensor<T>& b, std::string_view where) {
+            tensor<T> out = binary_apply<B>(a, b, functor::plus{}, where);
+            add_record(out, a, b);
+            return out;
+        }
+
+        template<typename T>
+        void sub_record(tensor<T>& out, const tensor<T>& a, const tensor<T>& b) {
             if constexpr (autograd::differentiable<T>) {
                 if (autograd::needs_graph(a, b)) {
                     autograd::record(out, "Sub", std::array{&a, &b},
@@ -63,12 +67,17 @@ namespace cognitive {
                         });
                 }
             }
-            return out;
         }
 
         template<backend::selector B, typename T>
-        tensor<T> mul_impl(const tensor<T>& a, const tensor<T>& b, std::string_view where) {
-            tensor<T> out = binary_apply<B>(a, b, functor::multiplies{}, where);
+        tensor<T> sub_impl(const tensor<T>& a, const tensor<T>& b, std::string_view where) {
+            tensor<T> out = binary_apply<B>(a, b, functor::minus{}, where);
+            sub_record(out, a, b);
+            return out;
+        }
+
+        template<typename T>
+        void mul_record(tensor<T>& out, const tensor<T>& a, const tensor<T>& b) {
             if constexpr (autograd::differentiable<T>) {
                 if (autograd::needs_graph(a, b)) {
                     // grad(a) needs b and grad(b) needs a: only what the backward reads is checked for in-place changes
@@ -82,12 +91,17 @@ namespace cognitive {
                         });
                 }
             }
-            return out;
         }
 
         template<backend::selector B, typename T>
-        tensor<T> div_impl(const tensor<T>& a, const tensor<T>& b, std::string_view where) {
-            tensor<T> out = binary_apply<B>(a, b, functor::divides{}, where);
+        tensor<T> mul_impl(const tensor<T>& a, const tensor<T>& b, std::string_view where) {
+            tensor<T> out = binary_apply<B>(a, b, functor::multiplies{}, where);
+            mul_record(out, a, b);
+            return out;
+        }
+
+        template<typename T>
+        void div_record(tensor<T>& out, const tensor<T>& a, const tensor<T>& b) {
             if constexpr (autograd::differentiable<T>) {
                 if (autograd::needs_graph(a, b)) {
                     autograd::record(out, "Div", std::array{&a, &b},
@@ -100,6 +114,12 @@ namespace cognitive {
                         });
                 }
             }
+        }
+
+        template<backend::selector B, typename T>
+        tensor<T> div_impl(const tensor<T>& a, const tensor<T>& b, std::string_view where) {
+            tensor<T> out = binary_apply<B>(a, b, functor::divides{}, where);
+            div_record(out, a, b);
             return out;
         }
     }

@@ -109,15 +109,23 @@ static void logging() {
     CHECK(contains(captured.str(), "[W0308]"));
     CHECK_EQ(a.at({0}), 7);                       // the shared element did change
 
-    // Warning: in-place write to a tensor that requires grad.
-    captured.str("");
+    // Error: in-place write autograd cannot record; nothing is written.
     tensor<double> w({1.0, 2.0}, cognitive::autograd::requires_grad);
-    w.fill(0.0);
-    CHECK(contains(captured.str(), "[W0309]"));
+    tensor<double> plain({1.0, 1.0});
+    CHECK_THROWS(w.fill(0.0), std::logic_error);
+    CHECK_THROWS(w += 1.0, std::logic_error);
+    CHECK_THROWS(w.neg_(), std::logic_error);
+    CHECK_THROWS(w.exp_(), std::logic_error);
+    auto shared = plain.view();
+    CHECK_THROWS(plain += w, std::logic_error);   // `shared` could not be told about the change
+    CHECK_EQ(w.at({1}), 2.0);
+    CHECK_EQ(plain.at({0}), 1.0);
     captured.str("");
     {
-        cognitive::autograd::no_grad_guard guard;   // no graph, so not risky
+        cognitive::autograd::no_grad_guard guard;   // no graph, so allowed
         w.fill(1.0);
+        plain += w;
+        CHECK_EQ(shared.at({0}), 2.0);
     }
     CHECK(captured.str().empty());
 
@@ -129,7 +137,7 @@ static void logging() {
 
     captured.str("");
     lg::set_level(spdlog::level::err);
-    lg::warn<lg::code::inplace_requires_grad>("demo()");
+    lg::warn<lg::code::broadcast_write>("demo()", 0, 2);
     CHECK(captured.str().empty());
 
     lg::set_logger(nullptr);                      // back to the default logger

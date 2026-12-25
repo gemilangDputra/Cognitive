@@ -241,7 +241,27 @@ static void long_graph_is_destroyed_without_recursion() {
     CHECK(x.requires_grad());
 }
 
+static void inplace_recorded() {
+    auto leaf = [](double v) { auto t = tensor<double>::full({2}, v); t.set_requires_grad(true); return t; };
+    auto two = [] { return tensor<double>::full({2}, 2.0); };
+    { auto x=leaf(3); auto q=x*2.0; q*=3.0; q.sum().backward(); CHECK_EQ(q.at({0}),18); CHECK_EQ(x.grad()->at({0}),6); }
+    { auto x=leaf(3); auto y=leaf(4); auto q=x*2.0; q*=y; q.sum().backward(); CHECK_EQ(x.grad()->at({0}),8); CHECK_EQ(y.grad()->at({0}),6); }
+    { auto x=leaf(3); auto y=leaf(4); auto q=x*2.0; q/=y; q.sum().backward(); CHECK_EQ(x.grad()->at({0}),0.5); CHECK_EQ(y.grad()->at({0}),-0.375); }
+    { auto x=leaf(3); auto y=leaf(4); auto q=x*2.0; q-=y; q.sum().backward(); CHECK_EQ(x.grad()->at({0}),2); CHECK_EQ(y.grad()->at({0}),-1); }
+    { auto x=leaf(3); auto q=x*2.0; q*=q; q.sum().backward(); CHECK_EQ(x.grad()->at({0}),24); }
+    { auto x=leaf(3); auto q=x*2.0; q+=q; q.sum().backward(); CHECK_EQ(x.grad()->at({0}),4); }
+    { auto x=leaf(3); auto acc=two(); acc+=x*x; acc.sum().backward(); CHECK_EQ(x.grad()->at({0}),6); }
+    { auto x=leaf(3); auto q=x*2.0; auto p=q*q; q+=1.0; CHECK_THROWS(p.sum().backward(), std::exception); }   // saved value changed
+    { auto x=leaf(3); auto q=x*2.0; auto v=q.view(); q*=3.0; CHECK_THROWS(v.sum(), std::exception); CHECK_THROWS(v.backward(v), std::exception); }
+    { auto x=leaf(3); auto q=x*2.0; auto v=q.view(); v*=3.0; CHECK_THROWS(q.sum(), std::exception); }
+    { auto x=leaf(3); auto q=x*2.0; { cognitive::autograd::no_grad_guard g; q+=1.0; } CHECK_THROWS(q.sum(), std::exception); }
+    { auto x=leaf(3); CHECK_THROWS(x*=2.0, std::exception); auto v=x.view(); CHECK_THROWS(v*=2.0, std::exception); CHECK_EQ(x.at({0}),3); }
+    { auto x=leaf(3); auto a=two(); auto v=a.view(); CHECK_THROWS(a+=x, std::exception); }
+    { auto x=leaf(3); auto q=x*2.0; CHECK_THROWS(q.exp_(), std::exception); CHECK_THROWS(q.fill(1), std::exception); CHECK_THROWS(q.pow_(two()), std::exception); }
+}
+
 int main() {
+    inplace_recorded();
     elementwise();
     matmuls();
     views();

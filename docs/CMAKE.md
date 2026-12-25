@@ -1,4 +1,4 @@
-# cmake/
+# CMake (`cmake/`)
 
 The top-level `CMakeLists.txt` only states the order of the steps. The logic lives here, one concern per file.
 
@@ -9,15 +9,15 @@ cmake/
                   GenerateHeader, Toolchain, Testing
   managers/       Option, Dependency, Backend, Version, cognitive_setup_*()
                   Config, Target, Module, Development,
-                  Summary
+                  Summary, Install
   dependencies/   Spdlog, Threads, FFmpeg, StbImage     libraries, one file each (core ones and module ones)
   backends/       BLAS, LAPACK, Eigen, OneDNN           optional accelerators, one file each
   modules/        Vision, Learn, Wave                   optional modules, one file each
-  templates/      *.hpp.in                              generated headers
+  templates/      *.hpp.in, cognitiveConfig.cmake.in    generated headers, installed package
 ```
 
 Order of the steps (see `CMakeLists.txt`):
-options, logging, dependencies, backends, version header, config header, library target, modules, development tools, summary.
+options, logging, dependencies, backends, version header, config header, library target, modules, install rules, development tools, summary.
 
 ## Plug-ins: one file each
 
@@ -129,6 +129,21 @@ detect git and package manager
 Because of that, the headers can no longer be used without CMake (or without generating them by hand).
 
 Generate another header with `cognitive_generate_header()` (`utils/GenerateHeader.cmake`).
+
+## Install and package
+
+`managers/InstallManager.cmake` runs after the modules, so it sees every target that was created. When `COGNITIVE_INSTALL` is ON it installs:
+
+- the headers of the core and of each enabled module, including the generated ones (`src/` is left out);
+- the compiled module libraries;
+- `cognitiveConfig.cmake`, the version file and the exported targets (`cognitive::cognitive`, `::learn`, `::vision`, `::wave`), in `<prefix>/<libdir>/cmake/cognitive/`.
+
+The package finds or recreates every dependency the targets link to. Versions are compatible within the same major version.
+
+Two things are not automatic when you extend the library:
+
+- **A new module** must be added to the module list (`foreach(_module learn vision wave)`) in `InstallManager.cmake`.
+- **A new dependency** found with `find_package()` needs its own branch in `_cognitive_package_dependency()`. Without one, its target is recreated from its include directories, link libraries and link options only, which suits targets made by cognitive's own find functions.
 
 ## Logging
 

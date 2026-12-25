@@ -1,0 +1,12 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+
+@COGNITIVE_PACKAGE_DEPENDENCIES@
+include("${CMAKE_CURRENT_LIST_DIR}/cognitiveTargets.cmake")
+
+# Components are the optional modules this installation was built with.
+foreach(_module @COGNITIVE_PACKAGE_MODULES@)
+    set(cognitive_${_module}_FOUND TRUE)
+endforeach()
+check_required_components(cognitive)

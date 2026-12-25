@@ -26,6 +26,13 @@ namespace cognitive {
         if (read_only_) log::raise<log::code::read_only_write>(where);
     }
 
+    /// Writable, and not part of a recorded graph: an in-place write is not recorded, so its gradient would be wrong.
+    template<typename T>
+    void tensor<T>::require_in_place(std::string_view where) const {
+        require_writable(where);
+        if (requires_grad() && autograd::is_grad_enabled()) log::raise<log::code::inplace_requires_grad>(where);
+    }
+
     template<typename T>
     memory::read_access<T> tensor<T>::request_read() const {
         require_storage("request_read()");
@@ -64,10 +71,7 @@ namespace cognitive {
     template<typename T>
     void tensor<T>::fill(const T& value) {
         require_storage("fill()");
-        require_writable("fill()");
-        if (requires_grad() && autograd::is_grad_enabled()) {
-            log::warn<log::code::inplace_requires_grad>("fill()");
-        }
+        require_in_place("fill()");
         if (size_ == 0) return;
 
         auto access = data_->request_write();

@@ -32,7 +32,7 @@
  *     operand either a single value or a packed run of the full output shape.
  *     Anything else, or anything Eigen cannot do, is `nullopt` (never an error).
  *
- * The functor names its Eigen kernel in `eigen_op` (see kernel/native/functors.hpp).
+ * The functor names its Eigen kernel in `eigen_op`, or brings its own `eigen()` member (see kernel/native/functors.hpp).
  */
 
 namespace cognitive::detail {
@@ -97,9 +97,9 @@ namespace cognitive::detail {
     template<bool Explicit, class T, class Op>
     std::optional<tensor<T>> eigen_unary_apply(const tensor<T>& a, const Op& op, std::string_view where) {
         constexpr backend::eigen_unary K = functor::eigen_unary_of<Op>();
-        if constexpr (!backend::eigen_supported(K)) {
+        if constexpr (!functor::has_own_eigen<Op> && !backend::eigen_supported(K)) {
             if constexpr (Explicit) {
-                backend::detail_dispatch::unsupported<backend::eigen>(where, backend::to_string(K),
+                backend::detail_dispatch::unsupported<backend::eigen>(where, functor::unary_name<Op>(K),
                                                                       "Eigen has no kernel for it");
             }
             return std::nullopt;
@@ -108,7 +108,7 @@ namespace cognitive::detail {
             return std::nullopt;
         } else if constexpr (!backend::eigen_scalar<T>) {
             if constexpr (Explicit) {
-                backend::detail_dispatch::unsupported<backend::eigen>(where, backend::to_string(K),
+                backend::detail_dispatch::unsupported<backend::eigen>(where, functor::unary_name<Op>(K),
                                                                       "the element type is not float or double");
             }
             return std::nullopt;
@@ -124,7 +124,8 @@ namespace cognitive::detail {
             {
                 const auto in = pa.request_read();
                 auto write = out.request_write();
-                backend::unary<K>(in.data() + pa.offset(), write.data(), n, op);
+                if constexpr (functor::has_own_eigen<Op>) op.eigen(in.data() + pa.offset(), write.data(), n);
+                else backend::unary<K>(in.data() + pa.offset(), write.data(), n, op);
             }
             backend::note(backend::kind::eigen);
             return out;

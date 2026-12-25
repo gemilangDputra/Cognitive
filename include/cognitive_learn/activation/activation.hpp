@@ -6,7 +6,8 @@
  *
  *     cognitive::learn::activation::relu(x)        max(x, 0)
  *     cognitive::learn::activation::gelu(x)        x * Phi(x), the exact (erf) form
- *     cognitive::learn::activation::tanh(x)    tanh(x)
+ *     cognitive::learn::activation::sigmoid(x)    1 / (1 + exp(-x))
+ *     cognitive::learn::activation::tanh(x)       tanh(x)
  *     cognitive::learn::activation::softmax(x, 1)  along dimension 1 (default -1, the last)
  *
  * Each one lives in its own header and compiles on its own: include just the one you need

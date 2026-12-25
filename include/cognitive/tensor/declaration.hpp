@@ -53,6 +53,7 @@
 namespace cognitive {
     namespace detail {
         struct join_access;
+        struct inplace_access;
     }
     namespace autograd {
         struct access;
@@ -480,12 +481,11 @@ namespace cognitive {
         tensor asinh() const requires properties::can_float_math<T>;
         tensor acosh() const requires properties::can_float_math<T>;
         tensor atanh() const requires properties::can_float_math<T>;
-        /// cbrt, rsqrt (`1 / sqrt(x)`), reciprocal (`1 / x`), sigmoid (`1 / (1 + exp(-x))`), log2, log10, exp2
+        /// cbrt, rsqrt (`1 / sqrt(x)`), reciprocal (`1 / x`), log2, log10, exp2
         /// (ops/unary_extra.hpp).
         tensor cbrt() const requires properties::can_float_math<T>;
         tensor rsqrt() const requires properties::can_float_math<T>;
         tensor reciprocal() const requires properties::can_float_math<T>;
-        tensor sigmoid() const requires properties::can_float_math<T>;
         tensor log2() const requires properties::can_float_math<T>;
         tensor log10() const requires properties::can_float_math<T>;
         tensor exp2() const requires properties::can_float_math<T>;
@@ -538,7 +538,6 @@ namespace cognitive {
         tensor& cbrt_() requires properties::can_float_math<T>;
         tensor& rsqrt_() requires properties::can_float_math<T>;
         tensor& reciprocal_() requires properties::can_float_math<T>;
-        tensor& sigmoid_() requires properties::can_float_math<T>;
         tensor& log2_() requires properties::can_float_math<T>;
         tensor& log10_() requires properties::can_float_math<T>;
         tensor& exp2_() requires properties::can_float_math<T>;
@@ -562,6 +561,7 @@ namespace cognitive {
     private:
         friend struct autograd::access;
         friend struct detail::join_access;
+        friend struct detail::inplace_access;
 
         /// A tensor over an existing storage with the given geometry.
         tensor(std::shared_ptr<memory::storage<T>> data, geometry geo, cognitive::layout lay, bool read_only);
@@ -596,6 +596,7 @@ namespace cognitive {
         void init_leaf_grad();
         void require_storage(std::string_view where) const;
         void require_writable(std::string_view where) const;
+        void require_in_place(std::string_view where) const;
         template<class Distribution>
         void generate(Distribution distribution);
 

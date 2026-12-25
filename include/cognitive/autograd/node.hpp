@@ -67,6 +67,9 @@ namespace cognitive::autograd {
         virtual void release() noexcept {}
 
         std::vector<std::shared_ptr<node>> next;
+
+        /// Version of the output storage when this node was made (unused for leaves).
+        std::uint64_t output_version = 0;
     };
 
     template<typename T>

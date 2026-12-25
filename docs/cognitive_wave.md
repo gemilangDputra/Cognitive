@@ -1,9 +1,10 @@
 # Cognitive Wave
 
+New to the module? Start with [Get Started with Cognitive Wave](cognitive_wave/get-started.md).
+
 Signals, signal generators, signal operations and audio files for Cognitive. The samples are a `cognitive::tensor<float>`; files are read and written with [libsndfile](https://libsndfile.github.io/libsndfile/).
 
 - [Requirements and build](#requirements-and-build)
-- [Quick start](#quick-start)
 - [The signal](#the-signal)
 - [Generators](#generators)
 - [Operations](#operations)
@@ -32,24 +33,6 @@ A libsndfile built from git supports FLAC, Vorbis and Opus only when their devel
 
 ```cmake
 target_link_libraries(my_app PRIVATE cognitive::wave)
-```
-
-## Quick start
-
-```cpp
-#include <cognitive_wave/cognitive_wave.hpp>   // or one header per operation
-
-namespace wave = cognitive::wave;
-
-int main() {
-    auto tone  = wave::sine_wave(440.0, 1.0, {.amplitude = 0.6f});   // 440 Hz, 1 s
-    auto noise = wave::white_noises(0.5, {.amplitude = 0.1f, .seed = 42});
-
-    auto out = tone.mix(noise).window(wave::window_type::hann).normalize(0.9f);
-    wave::save_audio(out, "demo.wav");
-
-    auto back = wave::load_audio("demo.wav");
-}
 ```
 
 ## The signal

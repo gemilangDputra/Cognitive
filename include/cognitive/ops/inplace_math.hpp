@@ -24,8 +24,8 @@
  *        maximum_ minimum_ pow_`: the element-wise math functions writing into the tensor itself.
  *
  * Same contract as `+=`: the result is written through every handle on the storage,
- * nothing is recorded for autograd (a tensor that requires grad is reported as a
- * warning), a const view is an error, and a stride-0 (broadcast) target is warned about.
+ * nothing is recorded for autograd (a tensor that requires grad is an
+ * error), a const view is an error, and a stride-0 (broadcast) target is warned about.
  *
  * Backends, when the target is one packed row-major run: BLAS `scal` for `neg_`
  * (float, double); oneDNN eltwise for abs / square / sqrt / exp / log / clamp on large
@@ -34,13 +34,22 @@
  * tensors (not `trunc`, not `neg_`).
  */
 
+namespace cognitive::detail {
+    /// Runs a module's own unary functor in place, with the same checks and backends as the core's `_()` functions.
+    struct inplace_access {
+        template<class T, class Op>
+        static void unary(tensor<T>& t, Op op, std::string_view where) {
+            t.apply_unary_inplace(op, functor::unary_alg_of<Op>(), where);
+        }
+    };
+}
+
 namespace cognitive {
     template<typename T>
     template<class Op>
     void tensor<T>::apply_unary_inplace(Op op, backend::unary_alg alg, std::string_view where, float alpha, float beta) {
         require_storage(where);
-        require_writable(where);
-        if (requires_grad() && autograd::is_grad_enabled()) log::warn<log::code::inplace_requires_grad>(where);
+        require_in_place(where);
         warn_if_broadcast(where);
         if (size_ == 0) return;
 
@@ -50,10 +59,13 @@ namespace cognitive {
 
 #if COGNITIVE_HAS_ONEDNN
         if constexpr (backend::onednn_scalar<T>) {
-            if (packed && alg != backend::unary_alg::none && backend::onednn_enabled() &&
+            if (packed && (alg != backend::unary_alg::none || functor::has_own_onednn<Op>) && backend::onednn_enabled() &&
                 size_ >= backend::onednn_min_elements) {
                 T* p = po + geo_.offset;
-                if (backend::eltwise(alg, p, p, size_, alpha, beta)) {
+                bool ok = false;
+                if constexpr (functor::has_own_onednn<Op>) ok = op.onednn(p, p, size_);
+                else ok = backend::eltwise(alg, p, p, size_, alpha, beta);
+                if (ok) {
                     backend::note(backend::kind::onednn);
                     return;
                 }
@@ -65,10 +77,11 @@ namespace cognitive {
 #if COGNITIVE_HAS_EIGEN
         if constexpr (backend::eigen_scalar<T>) {
             constexpr backend::eigen_unary kind = functor::eigen_unary_of<Op>();
-            if constexpr (backend::eigen_supported(kind)) {
+            if constexpr (functor::has_own_eigen<Op> || backend::eigen_supported(kind)) {
                 if (packed && backend::eigen_enabled() && size_ >= backend::eigen_min_elements) {
                     T* p = po + geo_.offset;
-                    backend::unary<kind>(p, p, size_, op);
+                    if constexpr (functor::has_own_eigen<Op>) op.eigen(p, p, size_);
+                    else backend::unary<kind>(p, p, size_, op);
                     backend::note(backend::kind::eigen);
                     return;
                 }
@@ -89,11 +102,11 @@ namespace cognitive {
     template<typename T>
     tensor<T>& tensor<T>::neg_() requires properties::can_neg<T> {
         require_storage("neg_()");
+        require_in_place("neg_()");
 #if COGNITIVE_HAS_BLAS
         if constexpr (backend::blas_scalar<T>) {
             if (backend::blas_enabled() && size_ > 0 && layout_ == cognitive::layout::row_major &&
-                properties::is_contiguous(*this) && !read_only_) {
-                if (requires_grad() && autograd::is_grad_enabled()) log::warn<log::code::inplace_requires_grad>("neg_()");
+                properties::is_contiguous(*this)) {
                 auto out = data_->request_write();
                 if (backend::scal(size_, static_cast<T>(-1), out.data() + geo_.offset)) {
                     backend::note(backend::kind::blas);
@@ -137,7 +150,6 @@ namespace cognitive {
     COGNITIVE_INPLACE_UNARY(cbrt, can_float_math, cbrt)
     COGNITIVE_INPLACE_UNARY(rsqrt, can_float_math, rsqrt)
     COGNITIVE_INPLACE_UNARY(reciprocal, can_float_math, reciprocal)
-    COGNITIVE_INPLACE_UNARY(sigmoid, can_float_math, sigmoid)
     COGNITIVE_INPLACE_UNARY(log2, can_float_math, log2)
     COGNITIVE_INPLACE_UNARY(log10, can_float_math, log10)
     COGNITIVE_INPLACE_UNARY(exp2, can_float_math, exp2)

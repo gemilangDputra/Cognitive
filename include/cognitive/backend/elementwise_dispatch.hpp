@@ -153,14 +153,14 @@ namespace cognitive::detail {
                           [[maybe_unused]] float alpha = 0, [[maybe_unused]] float beta = 0) {
         if constexpr (std::same_as<B, backend::blas>) {
             if constexpr (!config::has_blas) backend::detail_dispatch::not_compiled<B>(where);
-            else backend::detail_dispatch::unsupported<B>(where, backend::to_string(alg),
+            else backend::detail_dispatch::unsupported<B>(where, functor::unary_name<Op>(alg),
                                                           "BLAS has no element-wise routine for it");
         } else if constexpr (std::same_as<B, backend::native>) {
             backend::note(backend::kind::native);
             return map_apply(a, std::move(op));
         } else if constexpr (std::same_as<B, backend::lapack>) {
             if constexpr (!config::has_lapack) backend::detail_dispatch::not_compiled<B>(where);
-            else backend::detail_dispatch::unsupported<B>(where, backend::to_string(alg), "LAPACK only has solve / inv / det / svd");
+            else backend::detail_dispatch::unsupported<B>(where, functor::unary_name<Op>(alg), "LAPACK only has solve / inv / det / svd");
         } else if constexpr (std::same_as<B, backend::eigen>) {
             if (auto fast = eigen_unary_apply<true, T, Op>(a, op, where)) return std::move(*fast);
             backend::note(backend::kind::native);   // an empty tensor
@@ -170,7 +170,7 @@ namespace cognitive::detail {
 #if COGNITIVE_HAS_ONEDNN
             if constexpr (backend::onednn_scalar<T>) {
                 const std::size_t n = a.size();
-                const bool eligible = alg != backend::unary_alg::none && n > 0 &&
+                const bool eligible = (alg != backend::unary_alg::none || functor::has_own_onednn<Op>) && n > 0 &&
                     (explicit_onednn || (backend::onednn_enabled() && n >= backend::onednn_min_elements && is_flat(a)));
                 if (eligible) {
                     const tensor<T> pa = packed(a);
@@ -179,18 +179,19 @@ namespace cognitive::detail {
                     {
                         const auto in = pa.request_read();
                         auto write = out.request_write();
-                        ok = backend::eltwise(alg, in.data() + pa.offset(), write.data(), n, alpha, beta);
+                        if constexpr (functor::has_own_onednn<Op>) ok = op.onednn(in.data() + pa.offset(), write.data(), n);
+                        else ok = backend::eltwise(alg, in.data() + pa.offset(), write.data(), n, alpha, beta);
                     }
                     if (ok) { backend::note(backend::kind::onednn); return out; }
                     if constexpr (explicit_onednn) {
-                        backend::detail_dispatch::unsupported<B>(where, backend::to_string(alg),
+                        backend::detail_dispatch::unsupported<B>(where, functor::unary_name<Op>(alg),
                                                                  "oneDNN has no kernel for it");
                     } else {
-                        log::info<log::code::onednn_fallback>(where, backend::to_string(alg), "this tensor");
+                        log::info<log::code::onednn_fallback>(where, functor::unary_name<Op>(alg), "this tensor");
                     }
                 }
             } else if constexpr (explicit_onednn) {
-                backend::detail_dispatch::unsupported<B>(where, backend::to_string(alg), "the element type is not float");
+                backend::detail_dispatch::unsupported<B>(where, functor::unary_name<Op>(alg), "the element type is not float");
             }
 #else
             if constexpr (explicit_onednn) backend::detail_dispatch::not_compiled<B>(where);

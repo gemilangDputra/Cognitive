@@ -207,6 +207,10 @@ namespace cognitive::memory {
         /// Number of write accesses granted so far: it changes whenever the elements may have changed.
         std::uint64_t version() const noexcept { return version_.load(std::memory_order_relaxed); }
 
+        /// Holds the values of a leaf that requires grad: views of it must not be changed in a recorded graph.
+        void set_leaf(bool leaf) noexcept { leaf_ = leaf; }
+        bool is_leaf() const noexcept { return leaf_; }
+
     private:
         friend class read_access<T>;
         friend class write_access<T>;
@@ -220,6 +224,7 @@ namespace cognitive::memory {
         std::size_t alignment_;
         std::shared_mutex mutex_;
         std::atomic<std::uint64_t> version_{0};
+        std::atomic<bool> leaf_{false};
     };
 
     /**

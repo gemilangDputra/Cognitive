@@ -44,6 +44,8 @@ USE_DEPENDENCY=()    # dependencies / modules to enable in the build
 TARGETS=()           # specific build targets (empty = build everything)
 CONFIGURE_ONLY=0     # 1 = configure only, skip the build step (--target none)
 SANITIZER=()         # sanitizers to enable (empty = none)
+INSTALL=0            # 1 = build the library only, then install it
+PREFIX=""            # install prefix (empty = CMake default)
 
 # Prefixes of the CMake definitions used by Cognitive.
 USE_PREFIX="COGNITIVE_USE"
@@ -132,6 +134,15 @@ BUILD TARGETS:
         Configure only: generate the build files but do not build.
         Must be the only value given to --target.
         Example: ./build.sh --use-dependency learn,vision --target none
+
+INSTALL:
+    --install
+        Build the library (without tests, examples, playground) and install it.
+        Uses its own build directory (build/<type>-install). See docs/INSTALL.md.
+
+    --prefix <path>
+        Where --install puts the files (default: CMake's, usually /usr/local).
+        Example: ./build.sh --install --prefix "$HOME/.local"
 
 GENERAL OPTIONS:
     --help
@@ -263,6 +274,17 @@ while [[ $# -gt 0 ]]; do
             shift 2
             ;;
             
+        --install)
+            INSTALL=1
+            shift
+            ;;
+
+        --prefix)
+            require_value "$@"
+            PREFIX="$2"
+            shift 2
+            ;;
+
         --help)
             show_help
             exit 0
@@ -343,12 +365,33 @@ if [[ ${#SANITIZER[@]} -gt 0 ]]; then
 fi
 BUILD_DIR="${SCRIPT_DIR}/build/${BUILD_TYPE}${SANITIZER_SUFFIX}"
 
+if [[ "$INSTALL" -eq 1 ]]; then
+    if [[ "$CONFIGURE_ONLY" -eq 1 || ${#TARGETS[@]} -gt 0 || -n "$SANITIZER_LIST" ]]; then
+        echo "Error: --install cannot be combined with --target or --sanitizer."
+        exit 1
+    fi
+    BUILD_DIR="${BUILD_DIR}-install"
+elif [[ -n "$PREFIX" ]]; then
+    echo "Error: --prefix needs --install."
+    exit 1
+fi
+
 # Base arguments: source dir, build dir, and build type.
 CMAKE_ARGS=(
     -S "$SCRIPT_DIR"
     -B "$BUILD_DIR"
     -DCMAKE_BUILD_TYPE="$BUILD_TYPE"
 )
+
+if [[ "$INSTALL" -eq 1 ]]; then
+    CMAKE_ARGS+=(-DCOGNITIVE_INSTALL=ON)
+    for part in TESTS EXAMPLES PLAYGROUND VISION_TESTS VISION_EXAMPLES LEARN_TESTS WAVE_TESTS WAVE_EXAMPLES; do
+        CMAKE_ARGS+=("-DCOGNITIVE_BUILD_${part}=OFF")
+    done
+    if [[ -n "$PREFIX" ]]; then
+        CMAKE_ARGS+=("-DCMAKE_INSTALL_PREFIX=$PREFIX")
+    fi
+fi
 
 # Only pass -G when the user picked a generator.
 if [[ -n "$GENERATOR" ]]; then
@@ -430,3 +473,7 @@ cmake "${BUILD_ARGS[@]}"
 
 echo
 echo "==> Build finished: $BUILD_DIR"
+
+if [[ "$INSTALL" -eq 1 ]]; then
+    cmake --install "$BUILD_DIR" --config "$BUILD_TYPE"
+fi

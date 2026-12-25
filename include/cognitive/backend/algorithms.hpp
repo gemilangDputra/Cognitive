@@ -9,7 +9,7 @@ namespace cognitive::backend {
     /// Element-wise binary operations oneDNN has a primitive for.
     enum class binary_alg { none, add, sub, mul, div, max, min };
     /// Element-wise unary operations oneDNN has a primitive for.
-    enum class unary_alg { none, abs, sqrt, exp, log, square, clip, relu, tanh, logistic, gelu_erf };
+    enum class unary_alg { none, abs, sqrt, exp, log, square, clip, tanh };
 
     /// Element-wise binary operations Eigen runs (`pow` has no oneDNN primitive).
     enum class eigen_binary { none, add, sub, mul, div, max, min, pow };
@@ -18,7 +18,7 @@ namespace cognitive::backend {
     enum class eigen_unary {
         none, abs, square, sqrt, exp, log, floor, ceil, trunc, round, sign, clamp, clamp_min, clamp_max,
         sin, cos, tan, asin, acos, atan, sinh, cosh, tanh, asinh, acosh, atanh,
-        cbrt, rsqrt, reciprocal, sigmoid, log2, log10, exp2, relu
+        cbrt, rsqrt, reciprocal, log2, log10, exp2
     };
 
     /// True when Eigen has a kernel for the operation.
@@ -68,11 +68,9 @@ namespace cognitive::backend {
             case eigen_unary::cbrt: return "cbrt";
             case eigen_unary::rsqrt: return "rsqrt";
             case eigen_unary::reciprocal: return "reciprocal";
-            case eigen_unary::sigmoid: return "sigmoid";
             case eigen_unary::log2: return "log2";
             case eigen_unary::log10: return "log10";
             case eigen_unary::exp2: return "exp2";
-            case eigen_unary::relu: return "relu";
             default:                     return "unary operation";
         }
     }
@@ -96,10 +94,7 @@ namespace cognitive::backend {
             case unary_alg::log:    return "log";
             case unary_alg::square: return "square";
             case unary_alg::clip:   return "clamp";
-            case unary_alg::relu:     return "relu";
-            case unary_alg::tanh:     return "tanh";
-            case unary_alg::logistic: return "sigmoid";
-            case unary_alg::gelu_erf: return "gelu";
+            case unary_alg::tanh:   return "tanh";
             default:                return "unary operation";
         }
     }

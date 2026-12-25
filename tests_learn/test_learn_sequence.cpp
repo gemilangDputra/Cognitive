@@ -4,6 +4,7 @@
 #include <cognitive_learn/nn/containers/residual.hpp>
 #include <cognitive_learn/nn/layers/linear.hpp>
 #include <cognitive_learn/nn/layers/relu.hpp>
+#include <cognitive_learn/activation/sigmoid.hpp>
 #include <cognitive_learn/nn/layers/dropout.hpp>
 #include <cognitive_learn/nn/layers/rnn.hpp>
 #include <cognitive_learn/nn/layers/transformer.hpp>
@@ -21,6 +22,7 @@ using cognitive::tensor;
 using cognitive::shape_t;
 namespace F = cognitive::learn::functional;
 namespace nn = cognitive::learn::nn;
+namespace act = cognitive::learn::activation;
 namespace backend = cognitive::backend;
 
 static int failures = 0;
@@ -91,12 +93,12 @@ static tensor<double> reference(int cell, const tensor<double>& x, const F::rnn_
         const auto rec = [&](std::size_t g) { return h.matmul(rows(w.weight_hh, g).transpose(0, 1)) + rows(*w.bias_hh, g); };
         if (cell == 0) h = (in(0) + rec(0)).tanh();
         else if (cell == 1) {
-            const auto i = (in(0) + rec(0)).sigmoid(), f = (in(1) + rec(1)).sigmoid(), g = (in(2) + rec(2)).tanh(),
-                       o = (in(3) + rec(3)).sigmoid();
+            const auto i = act::sigmoid(in(0) + rec(0)), f = act::sigmoid(in(1) + rec(1)), g = (in(2) + rec(2)).tanh(),
+                       o = act::sigmoid(in(3) + rec(3));
             c = f * c + i * g;
             h = o * c.tanh();
         } else {
-            const auto r = (in(0) + rec(0)).sigmoid(), z = (in(1) + rec(1)).sigmoid();
+            const auto r = act::sigmoid(in(0) + rec(0)), z = act::sigmoid(in(1) + rec(1));
             const auto n = (in(2) + r * rec(2)).tanh();
             h = n - z * n + z * h;
         }

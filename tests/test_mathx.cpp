@@ -1,4 +1,4 @@
-// Trigonometric / hyperbolic functions and inverses, cbrt rsqrt reciprocal sigmoid log2 log10 exp2,
+// Trigonometric / hyperbolic functions and inverses, cbrt rsqrt reciprocal log2 log10 exp2,
 // argmax / argmin, norm / length / distance: values, the three forms (free function, member, in place),
 // gradients, Eigen.
 
@@ -21,7 +21,6 @@ namespace ref {
     using std::cbrt; using std::log2; using std::log10; using std::exp2;
     inline double rsqrt(double v) { return 1.0 / std::sqrt(v); }
     inline double reciprocal(double v) { return 1.0 / v; }
-    inline double sigmoid(double v) { return 1.0 / (1.0 + std::exp(-v)); }
 }
 
 namespace {
@@ -79,15 +78,12 @@ static void unary_values() {
     CHECK_UNARY(sinh, unit);  CHECK_UNARY(cosh, unit);  CHECK_UNARY(tanh, unit);
     CHECK_UNARY(asinh, unit); CHECK_UNARY(acosh, ge1);  CHECK_UNARY(atanh, unit);
     CHECK_UNARY(cbrt, pos);   CHECK_UNARY(rsqrt, pos);  CHECK_UNARY(reciprocal, pos);
-    CHECK_UNARY(sigmoid, unit);
     CHECK_UNARY(log2, pos);   CHECK_UNARY(log10, pos);  CHECK_UNARY(exp2, unit);
 
     // domains, extremes, other element types
     CHECK_VALUES(tensor<double>({2.0}).asin(), {qnan});
     CHECK_VALUES(tensor<double>({0.5}).acosh(), {qnan});
-    CHECK_VALUES(tensor<double>({-800.0, 800.0}).sigmoid(), {0, 1});          // no overflow
     CHECK_VALUES(tensor<double>({0.0}).reciprocal(), {inf});
-    CHECK_VALUES(tensor<float>({0.5f}).sigmoid(), {0.62245933}, 1e-6);
     CHECK_VALUES(tensor<float>({0.5f}).sin(), {0.47942554}, 1e-6);
     CHECK_VALUES(tensor<long double>({0.5L}).tanh(), {0.46211716}, 1e-6);
     CHECK_VALUES(cognitive::sin(tensor<double>::from_flat({2, 2}, std::vector<double>{0.1, 0.2, 0.3, 0.4}).transpose(0, 1)),
@@ -110,7 +106,6 @@ static void unary_gradients() {
     CHECK_GRAD(cbrt, pos, [](double x) { return 1 / (3 * std::cbrt(x) * std::cbrt(x)); });
     CHECK_GRAD(rsqrt, pos, [](double x) { return -0.5 * std::pow(x, -1.5); });
     CHECK_GRAD(reciprocal, pos, [](double x) { return -1 / (x * x); });
-    CHECK_GRAD(sigmoid, unit, [](double x) { const double s = 1 / (1 + std::exp(-x)); return s * (1 - s); });
     CHECK_GRAD(log2, pos, [](double x) { return 1 / (x * std::log(2.0)); });
     CHECK_GRAD(log10, pos, [](double x) { return 1 / (x * std::log(10.0)); });
     CHECK_GRAD(exp2, unit, [](double x) { return std::exp2(x) * std::log(2.0); });
@@ -123,7 +118,6 @@ static void eigen_unary() {
         CHECK_EIGEN_UNARY(sinh, unit);  CHECK_EIGEN_UNARY(cosh, unit);  CHECK_EIGEN_UNARY(tanh, unit);
         CHECK_EIGEN_UNARY(asinh, unit); CHECK_EIGEN_UNARY(acosh, ge1);  CHECK_EIGEN_UNARY(atanh, unit);
         CHECK_EIGEN_UNARY(rsqrt, pos);  CHECK_EIGEN_UNARY(reciprocal, pos);
-        CHECK_EIGEN_UNARY(sigmoid, unit);
         CHECK_EIGEN_UNARY(log2, pos);   CHECK_EIGEN_UNARY(log10, pos);
         // no Eigen kernel for these two: the explicit form says so, `automatic` runs them natively
         const auto x = tensor<double>::from_flat({pos.size()}, pos);
@@ -138,9 +132,9 @@ static void eigen_unary() {
         CHECK(be::last_used() == be::kind::eigen);
         CHECK(test::same_values(fast, cognitive::tanh<be::native>(big), 1e-12));
         auto in_place = big.copy();
-        in_place.sigmoid_();
+        in_place.sin_();
         CHECK(be::last_used() == be::kind::eigen);
-        CHECK(test::same_values(in_place, cognitive::sigmoid<be::native>(big), 1e-12));
+        CHECK(test::same_values(in_place, cognitive::sin<be::native>(big), 1e-12));
     } else {
         const auto x = tensor<double>::from_flat({unit.size()}, unit);
         CHECK_THROWS(cognitive::sin<be::eigen>(x), std::logic_error);

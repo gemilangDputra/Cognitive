@@ -334,8 +334,9 @@ namespace cognitive::log {
             {broadcast_write, warning, none,
              "this tensor is a broadcast view (dimension {} repeats one element {} times), "
              "writing to it changes the shared element for every repetition"},
-            {inplace_requires_grad, warning, none,
-             "writing in place to a tensor that requires grad can make its gradients wrong"},
+            {inplace_requires_grad, error, logic_error,
+             "autograd cannot record this in-place operation (leaf, view of a leaf, shared storage "
+             "or no gradient rule): use the out-of-place form, or no_grad_guard"},
             {lock_self_deadlock, critical, runtime_error,
              "read and write access to the same storage was requested together, which would deadlock"},
 

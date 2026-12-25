@@ -14,7 +14,11 @@
  * A functor may carry a `static constexpr` identity (`alg`) that tells the
  * backend dispatcher which accelerator primitive computes the same thing
  * (oneDNN binary / eltwise). `eigen_op` does the same for Eigen. Anything
- * without them simply runs on the generic loop. `commutative` lets the dispatcher swap operands when only the
+ * without them simply runs on the generic loop.
+ *
+ * An operation the core does not list (one that belongs to a module) brings its kernels itself instead: a member
+ * `onednn(const float* in, float* out, n) -> bool` and / or `eigen(const T* in, T* out, n)`, plus a `name` for
+ * the reports. The dispatchers call those members, so the core never has to know the operation. `commutative` lets the dispatcher swap operands when only the
  * first one needs broadcasting.
  *
  * `plus`, `minus`, `multiplies`, `divides` and `negate` go through `checked::` (kernel/native/checked.hpp): signed integer
@@ -59,6 +63,22 @@ namespace cognitive::functor {
     constexpr backend::eigen_unary eigen_unary_of() noexcept {
         if constexpr (has_eigen_unary<Op>) return Op::eigen_op;
         else return backend::eigen_unary::none;
+    }
+
+    /// A functor with its own oneDNN kernel (see the file comment).
+    template<class Op>
+    concept has_own_onednn = requires(const Op& op, const float* in, float* out, std::size_t n) {
+        { op.onednn(in, out, n) } -> std::same_as<bool>;
+    };
+    /// A functor with its own Eigen kernel. It declares the member also in builds without Eigen.
+    template<class Op>
+    concept has_own_eigen = requires(const Op& op, const float* in, float* out, std::size_t n) { op.eigen(in, out, n); };
+
+    /// The name of a unary operation in reports: the functor's `name`, else that of the core primitive.
+    template<class Op, class Alg>
+    constexpr const char* unary_name(Alg alg) noexcept {
+        if constexpr (requires { { Op::name } -> std::convertible_to<const char*>; }) return Op::name;
+        else return backend::to_string(alg);
     }
 
     struct plus {

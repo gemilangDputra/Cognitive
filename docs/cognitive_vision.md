@@ -1,11 +1,12 @@
 # Cognitive Vision
 
+New to the module? Start with [Get Started with Cognitive Vision](cognitive_vision/get-started.md).
+
 Images and video for Cognitive. Every picture is a `cognitive::tensor`, so image mathematics is
 tensor mathematics: a filter is a sum of shifted views, a colour conversion is a `matmul`, and you can
 always drop down to the tensor when a function is not enough.
 
 - [Requirements and build](#requirements-and-build)
-- [Quick start](#quick-start)
 - [Concepts](#concepts)
 - [Namespaces and headers](#namespaces-and-headers)
 - [Loading and saving images](#loading-and-saving-images)
@@ -32,7 +33,7 @@ cmake -S . -B build -DCOGNITIVE_USE_VISION=ON
 cmake --build build
 ```
 
-Or with the build script (see [BUILD.md](../../BUILD.md)). FFmpeg and stb_image can be installed for
+Or with the build script (see [BUILD.md](BUILD.md)). FFmpeg and stb_image can be installed for
 you, or you can point to your own copies:
 
 ```bash
@@ -55,41 +56,6 @@ target_link_libraries(my_app PRIVATE cognitive::vision)
 The module is the directory `include/cognitive_vision/`. Its headers are grouped by responsibility
 (`image/`, `image_processing/<family>/`, `video/`), its sources live in `src/` in the same folders, and its
 tests are in `tests_vision/`. CMake logic for it is in `cmake/modules/Vision.cmake`.
-
-## Quick start
-
-```cpp
-using namespace cognitive;
-using namespace cognitive::vision;
-
-image picture = load_image("photo.jpg");                   // float, (h, w, 3), values 0..255
-
-image small   = geometry::resize(picture, 240, 320);       // free function ...
-image turned  = small.rotate(25, /*expand=*/true);         // ... or member: the same operation
-image smooth  = filter::gaussian_blur(turned, 5, 1.2);
-image edges   = edge::canny(smooth, 50, 150);              // a mask: 255 on edges, 0 elsewhere
-smooth.invert_inplace().box_blur_inplace(3);               // in place: the pixels of `smooth` change
-save_image(edges, "edges.png");
-
-auto corners = smooth.harris_corners({.max_corners = 50});
-auto lines   = feature::hough_lines(edges, {.threshold = 80});
-auto circles = feature::hough_circles(picture, 10, 60);
-
-// tensors: HWC by default, CHW and normalisation on request
-tensor<float> hwc = to_tensor<float>(picture);
-tensor<float> net = to_tensor<float>(picture, {.layout = image_layout::chw, .scale = 1.0 / 255,
-                                               .mean = {0.485f, 0.456f, 0.406f},
-                                               .std  = {0.229f, 0.224f, 0.225f}});
-
-// video: every frame is a video_frame; to_image() gives its picture as an image
-video::video_reader clip("clip.mp4");
-while (auto frame = clip.read()) {
-    image pic  = frame->to_image();
-    image mask = segmentation::segment_hsv(pic, {.hue_min = 340, .hue_max = 20,
-                                                 .saturation_min = 0.5f});
-    image red  = segmentation::apply_mask(pic, mask);
-}
-```
 
 ## Concepts
 

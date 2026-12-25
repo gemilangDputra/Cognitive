@@ -26,6 +26,16 @@ namespace cognitive::autograd {
         template<typename T>
         static const std::shared_ptr<node<T>>& grad_fn(const tensor<T>& t) noexcept { return t.grad_fn_; }
 
+        /// The node of `t`, refused when `t`'s values were written to (through any handle) after it was made.
+        template<typename T>
+        static const std::shared_ptr<node<T>>& current(const tensor<T>& t, std::string_view where) {
+            const auto& n = t.grad_fn_;
+            if (n && !n->is_leaf() && t.data_->version() != n->output_version) {
+                log::raise<log::code::saved_tensor_modified>(where, n->name(), n->output_version, t.data_->version());
+            }
+            return n;
+        }
+
         template<typename T>
         static void set_grad_fn(tensor<T>& t, std::shared_ptr<node<T>> n) noexcept { t.grad_fn_ = std::move(n); }
 
@@ -67,10 +77,11 @@ namespace cognitive::autograd {
                 std::initializer_list<const std::type_identity_t<tensor<T>>*> saved, Backward&& backward) {
         auto n = std::make_shared<function_node<T>>(std::move(name), std::forward<Backward>(backward));
         n->next.reserve(inputs.size());
-        for (const tensor<T>* input : inputs) n->next.push_back(access::grad_fn(*input));
+        for (const tensor<T>* input : inputs) n->next.push_back(access::current(*input, "autograd::record()"));
         for (const tensor<T>* s : saved) {
             if (s) n->save(access::storage_of(*s));
         }
+        n->output_version = access::storage_of(out)->version();
         access::set_grad_fn<T>(out, std::move(n));
     }
 

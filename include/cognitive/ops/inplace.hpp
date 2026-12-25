@@ -1,6 +1,6 @@
 #pragma once
 
-#include <cognitive/autograd/mode.hpp>
+#include <cognitive/ops/arithmetic.hpp>
 #include <cognitive/kernel/blas/blas.hpp>
 #include <cognitive/kernel/eigen/eigen.hpp>
 #include <cognitive/kernel/onednn/onednn.hpp>
@@ -19,9 +19,9 @@
  *
  * The right side is broadcast to the shape of the tensor being written, and
  * may not make it bigger. If it is a view of the same storage it is copied
- * first (the lock is not recursive). Like `fill`, writing to a tensor that
- * requires grad is allowed but reported as a warning: the autograd graph
- * is not aware of the change.
+ * first (the lock is not recursive). With grad mode on the operation is recorded
+ * when the target is a result (not a leaf); otherwise it is an error. Handles made
+ * before the write are then stale and autograd refuses them.
  *
  * Integer elements are checked (kernel/native/checked.hpp): signed overflow and division by zero throw, and nothing is
  * written when they do.
@@ -46,12 +46,48 @@ namespace cognitive {
             log::raise<log::code::inplace_shape>(where, shape_text(geo_.shape), shape_text(rhs.shape()),
                                                  shape_text(joint), shape_text(geo_.shape));
         }
-        if (requires_grad() && autograd::is_grad_enabled()) log::warn<log::code::inplace_requires_grad>(where);
         warn_if_broadcast(where);
         if (size_ == 0) return;
 
-        const tensor source = rhs.shares_storage_with(*this) ? rhs.detach().copy() : rhs;
+        // In a recorded graph only `+= -= *= /=` work, on a result (never a leaf or a view of one). A tensor
+        // without grad must own its storage alone: other handles could not be told about the change.
+        const bool recorded = autograd::needs_graph(*this, rhs);
+        constexpr bool has_rule = std::is_same_v<Op, functor::plus> || std::is_same_v<Op, functor::minus> ||
+                                  std::is_same_v<Op, functor::multiplies> || std::is_same_v<Op, functor::divides>;
+        if (recorded) {
+            bool repeats = false;
+            for (std::size_t d = 0; d < geo_.shape.size(); ++d) repeats |= geo_.shape[d] > 1 && geo_.stride[d] == 0;
+            if (!has_rule || repeats || data_->is_leaf() || (!requires_grad() && data_.use_count() > 1)) {
+                log::raise<log::code::inplace_requires_grad>(where);
+            }
+        }
+
+        // The backward needs the old values of both sides as they were: copy only what is overwritten.
+        const tensor operand = rhs.shares_storage_with(*this) ? rhs.copy() : rhs;
+        tensor next = detach();   // receives the graph node, attached after the write
+        if constexpr (autograd::differentiable<T> && has_rule) {
+            if (recorded) {
+                constexpr bool reads_target = std::is_same_v<Op, functor::multiplies> || std::is_same_v<Op, functor::divides>;
+                const tensor before = reads_target && operand.requires_grad() ? this->copy() : *this;
+                if constexpr (std::is_same_v<Op, functor::plus>) detail::add_record(next, before, operand);
+                else if constexpr (std::is_same_v<Op, functor::minus>) detail::sub_record(next, before, operand);
+                else if constexpr (std::is_same_v<Op, functor::multiplies>) detail::mul_record(next, before, operand);
+                else detail::div_record(next, before, operand);
+            }
+        }
+
+        const tensor source = operand.detach();
         const shape_t source_stride = shape::broadcast_stride(source.shape(), source.stride(), geo_.shape, where);
+
+        struct attach {
+            tensor& target;
+            tensor& next;
+            ~attach() {
+                if (!next.grad_fn_) return;
+                next.grad_fn_->output_version = target.data_->version();
+                target.grad_fn_ = std::move(next.grad_fn_);
+            }
+        } const attach_node{*this, next};
 
         std::optional<memory::read_access<T>> in;
         std::optional<memory::write_access<T>> out;
