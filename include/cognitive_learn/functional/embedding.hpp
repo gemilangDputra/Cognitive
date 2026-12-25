@@ -24,51 +24,17 @@
 #include <type_traits>
 #include <vector>
 
+#include <cognitive_learn/kernel/native/embedding_native.hpp>
 #include <cognitive/autograd/record.hpp>
 #include <cognitive/log/report.hpp>
-#include <cognitive/ops/elementwise.hpp>      // detail::packed
+#include <cognitive/kernel/native/elementwise.hpp>      // detail::packed
 #include <cognitive/properties/is_can_math.hpp>
 #include <cognitive/properties/is_number_like.hpp>
 #include <cognitive/tensor/core.hpp>
 #include <cognitive_learn/module.hpp>
+#include <cognitive_learn/kernel/impl/embedding.hpp>
 
 namespace cognitive::learn::functional {
-    namespace detail {
-        /// The row an id value names, checked against `rows`.
-        template<class I>
-        std::size_t embedding_row(const I& v, std::size_t rows) {
-            if constexpr (std::is_floating_point_v<I>) {
-                if (!std::isfinite(v) || std::floor(v) != v) {
-                    log::raise<log::code::embedding_value>("embedding()", static_cast<double>(v));
-                }
-                if (v < I{0} || v >= static_cast<I>(rows)) {
-                    log::raise<log::code::embedding_index>("embedding()", static_cast<double>(v), rows);
-                }
-                return static_cast<std::size_t>(v);
-            } else if constexpr (std::is_integral_v<I>) {
-                if (v < I{0} || static_cast<std::uintmax_t>(v) >= static_cast<std::uintmax_t>(rows)) {
-                    log::raise<log::code::embedding_index>("embedding()", static_cast<long long>(v), rows);
-                }
-                return static_cast<std::size_t>(v);
-            } else {
-                // Any other number-like id type (fixed-point, a wrapper around an integer, ...): judged
-                // by its value, through `long double`.
-                const long double x = static_cast<long double>(v);
-                if (!std::isfinite(x) || std::floor(x) != x) {
-                    log::raise<log::code::embedding_value>("embedding()", static_cast<double>(x));
-                }
-                if (x < 0.0L || x >= static_cast<long double>(rows)) {
-                    log::raise<log::code::embedding_index>("embedding()", static_cast<double>(x), rows);
-                }
-                return static_cast<std::size_t>(x);
-            }
-        }
-
-        /// An id type: behaves like a number (not `bool`). Built-in integers and floats qualify, and so does
-        /// any user-defined number that converts to `long double`.
-        template<class I>
-        concept embedding_id = properties::number_like<I> && !std::is_same_v<I, bool>;
-    }
 
     /// Rows of `weight` ({rows, dim}) picked by `ids`. See the file comment.
     template<class I, class T>
@@ -100,10 +66,7 @@ namespace cognitive::learn::functional {
             auto write = out.request_write();
             const T* w = win.data() + packed_w.offset();
             T* y = write.data();
-            for (std::size_t i = 0; i < picked.size(); ++i) {
-                const T* row = w + picked[i] * dim;
-                for (std::size_t k = 0; k < dim; ++k) y[i * dim + k] = row[k];
-            }
+            detail::embedding_gather(picked, dim, w, y);
         }
 
         if constexpr (autograd::differentiable<T>) {
@@ -117,10 +80,7 @@ namespace cognitive::learn::functional {
                         auto write = gw.request_write();
                         const T* src = gin.data() + pg.offset();
                         T* dst = write.data();
-                        for (std::size_t i = 0; i < picked.size(); ++i) {
-                            if (padding_idx && picked[i] == *padding_idx) continue;
-                            for (std::size_t k = 0; k < dim; ++k) dst[picked[i] * dim + k] += src[i * dim + k];
-                        }
+                        detail::embedding_scatter(picked, dim, padding_idx, src, dst);
                     }
                     autograd::grad_list<T> r;
                     r.emplace_back(std::move(gw));

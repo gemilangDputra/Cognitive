@@ -2,7 +2,7 @@
 #include <cmath>
 #include <string_view>
 
-#include <cognitive/core/text.hpp>
+#include <cognitive/geometry/text.hpp>
 #include <cognitive/log/report.hpp>
 #include <cognitive/ops/linalg.hpp>
 #include "image_processing/geometry/remap.hpp"

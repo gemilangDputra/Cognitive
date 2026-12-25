@@ -22,7 +22,7 @@
 
 #include <limits>
 
-#include <cognitive/core/text.hpp>          // shape_text
+#include <cognitive/geometry/text.hpp>          // shape_text
 #include <cognitive/log/report.hpp>         // log::raise
 #include <cognitive/ops/clamp.hpp>          // clamp()
 #include <cognitive/ops/reduce.hpp>         // sum(), mean()

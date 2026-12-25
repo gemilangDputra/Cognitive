@@ -6,9 +6,9 @@
 #include <cognitive/autograd/record.hpp>
 #include <cognitive/backend/dispatch.hpp>
 #include <cognitive/backend/tags.hpp>
-#include <cognitive/ops/accumulate.hpp>
-#include <cognitive/ops/matmul_plan.hpp>
-#include <cognitive/ops/paired_read.hpp>
+#include <cognitive/kernel/native/accumulate.hpp>
+#include <cognitive/geometry/matmul_plan.hpp>
+#include <cognitive/tensor/paired_read.hpp>
 #include <cognitive/tensor/core.hpp>
 
 /**
@@ -77,7 +77,7 @@ namespace cognitive {
         return out;
     }
 
-    /// Matrix product; see ops/matmul_plan.hpp for the shape rules.
+    /// Matrix product; see geometry/matmul_plan.hpp for the shape rules.
     template<typename T>
         requires (properties::can_add<T> && properties::can_mul<T>)
     tensor<T> matmul(const tensor<T>& a, const tensor<T>& b) { return a.matmul(b); }

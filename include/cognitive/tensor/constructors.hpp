@@ -3,8 +3,8 @@
 #include <utility>
 
 #include <cognitive/autograd/node.hpp>
-#include <cognitive/detail/iterate.hpp>
-#include <cognitive/shape/validate.hpp>
+#include <cognitive/geometry/iterate.hpp>
+#include <cognitive/geometry/validate.hpp>
 #include <cognitive/tensor/declaration.hpp>
 
 /**

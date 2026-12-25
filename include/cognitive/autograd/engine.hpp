@@ -6,7 +6,7 @@
 
 #include <cognitive/autograd/mode.hpp>
 #include <cognitive/autograd/node.hpp>
-#include <cognitive/core/definition.hpp>
+#include <cognitive/tensor/definition.hpp>
 
 /**
  * @file engine.hpp
@@ -47,21 +47,24 @@ namespace cognitive::autograd {
             node<T>* n = ready.back();
             ready.pop_back();
 
-            auto found = incoming.find(n);
-            if (found == incoming.end()) continue;   // nothing reached this node
-            tensor<T> grad = std::move(found->second);
-            incoming.erase(found);
+            // A node that no gradient reached is not applied, but it must still count down its
+            // children below, or a child shared with another path never becomes ready.
+            if (auto found = incoming.find(n); found != incoming.end()) {
+                tensor<T> grad = std::move(found->second);
+                incoming.erase(found);
 
-            grad_list<T> produced = n->apply(grad);
-            for (std::size_t i = 0; i < n->next.size() && i < produced.size(); ++i) {
-                node<T>* child = n->next[i].get();
-                if (!child) continue;
-                if (produced[i]) {
-                    auto slot = incoming.find(child);
-                    if (slot == incoming.end()) incoming.emplace(child, std::move(*produced[i]));
-                    else slot->second = slot->second + *produced[i];
+                grad_list<T> produced = n->apply(grad);
+                for (std::size_t i = 0; i < n->next.size() && i < produced.size(); ++i) {
+                    node<T>* child = n->next[i].get();
+                    if (!child) continue;
+                    if (produced[i]) {
+                        auto slot = incoming.find(child);
+                        if (slot == incoming.end()) incoming.emplace(child, std::move(*produced[i]));
+                        else slot->second = slot->second + *produced[i];
+                    }
                 }
             }
+
             for (const auto& child : n->next) {
                 if (child && --pending[child.get()] == 0) ready.push_back(child.get());
             }

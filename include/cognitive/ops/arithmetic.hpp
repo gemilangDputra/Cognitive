@@ -5,11 +5,11 @@
 #include <string_view>
 
 #include <cognitive/autograd/record.hpp>
-#include <cognitive/core/scalar.hpp>
-#include <cognitive/ops/accumulate.hpp>
+#include <cognitive/tensor/scalar.hpp>
+#include <cognitive/kernel/native/accumulate.hpp>
 #include <cognitive/backend/tags.hpp>
-#include <cognitive/ops/elementwise_dispatch.hpp>
-#include <cognitive/ops/functors.hpp>
+#include <cognitive/backend/elementwise_dispatch.hpp>
+#include <cognitive/kernel/native/functors.hpp>
 #include <cognitive/properties/is_can_arithmetic.hpp>
 #include <cognitive/properties/is_like_tensor.hpp>
 #include <cognitive/tensor/core.hpp>
@@ -24,8 +24,8 @@
  * An operator exists exactly when the element type supports it. `tensor op
  * scalar` converts the scalar to the element type and uses the same code
  * (a 0-d tensor broadcasts); the conversion is checked, so `tensor<int> + 2.7` or `tensor<uint8_t> - (-1)` is an
- * error instead of a silent truncation (core/scalar.hpp). Integer arithmetic is checked as well: signed overflow
- * and division by zero are reported (ops/checked.hpp). Results are new contiguous tensors; when an
+ * error instead of a silent truncation (tensor/scalar.hpp). Integer arithmetic is checked as well: signed overflow
+ * and division by zero are reported (kernel/native/checked.hpp). Results are new contiguous tensors; when an
  * input requires grad (and grad mode is on) the result records the
  * operation, with gradients summed back down to each input's shape.
  */

@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <vector>
 
-#include <cognitive/core/layout.hpp>
+#include <cognitive/geometry/layout.hpp>
 
 namespace cognitive::properties {
     /// Duck typing: anything that exposes the geometry of a tensor is tensor-like.

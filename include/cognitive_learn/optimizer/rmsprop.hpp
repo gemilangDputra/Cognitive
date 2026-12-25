@@ -15,6 +15,8 @@
  *     s <- alpha * s + (1 - alpha) * g^2
  *     p <- p - lr * g / (sqrt(s) + eps)
  *
+ * With `weight_decay != 0`, `g <- g + weight_decay * p` first (L2 penalty, applied after gradient clipping).
+ *
  * `opt.save("rmsprop")` and `opt.load("rmsprop")` keep the hyperparameters and `square_avg` of every parameter in `rmsprop.copt`.
  */
 
@@ -38,6 +40,8 @@ namespace cognitive::learn::optimizer {
         T alpha = T{0.99};
         /// Small constant added to `sqrt(s)` so the division never hits zero.
         T eps = T{1e-8};
+        /// L2 penalty added to the gradient. Zero disables it.
+        T weight_decay = T{0};
     };
 
     /**
@@ -49,7 +53,8 @@ namespace cognitive::learn::optimizer {
         using base = optimizer_base<rmsprop<T>, T, rmsprop_config<T>>;
 
         public:
-        using base::base;
+        /// @param config hyperparameters, copied and checked.
+        explicit rmsprop(const rmsprop_config<T>& config) : base(config) { check(config); }
 
         /// Name of this optimizer in a `.copt` file.
         static constexpr std::string_view kind = "rmsprop";
@@ -60,6 +65,12 @@ namespace cognitive::learn::optimizer {
             f("learning_rate", config.learning_rate);
             f("alpha", config.alpha);
             f("eps", config.eps);
+            f("weight_decay", config.weight_decay);
+        }
+
+        /// Hyperparameters that older `.copt` files do not have.
+        static bool optional_hyperparameter(std::string_view name) {
+            return name == "weight_decay";
         }
 
         /// The state tensors of parameter `k`: its squared-gradient average `square_avg`. Used by `save`.
@@ -70,7 +81,8 @@ namespace cognitive::learn::optimizer {
         }
 
         /// Checks `slots` against the parameters, then replaces the state. Used by `load`.
-        void import_state(const rmsprop_config<T>&, std::vector<std::vector<state_slot<T>>>& slots, std::string_view source) {
+        void import_state(const rmsprop_config<T>& config, std::vector<std::vector<state_slot<T>>>& slots, std::string_view source) {
+            check(config);
             for (std::size_t k = 0; k < this->params_.size(); ++k) {
                 base::expect_slots(slots[k], {"square_avg"}, k, source);
                 base::expect_shape(base::slot(slots[k], "square_avg"), this->params_[k]->shape(), "square_avg", k, source);
@@ -95,14 +107,18 @@ namespace cognitive::learn::optimizer {
         void step() {
             typename base::no_grad_guard guard;
 
+            if (!this->prepare_clip()) return;
+
             const T lr = this->config_.learning_rate;
+            const T wd = this->config_.weight_decay;
             const T alpha = this->config_.alpha;
             const T eps = this->config_.eps;
 
             for (std::size_t k = 0; k < this->params_.size(); ++k) {
                 tensor<T>& p = *this->params_[k];
                 if (!p.grad()) continue;
-                const tensor<T> g = *p.grad();
+                tensor<T> g = this->clipped(*p.grad());
+                if (wd != T{0}) g = g + p * wd;
                 tensor<T>& s = square_avg_[k];
 
                 // s = alpha * s + (1 - alpha) * g^2
@@ -117,6 +133,12 @@ namespace cognitive::learn::optimizer {
         }
 
         private:
+        static void check(const rmsprop_config<T>& c) {
+            if (!(c.weight_decay >= T{0}) || !std::isfinite(c.weight_decay)) {
+                log::raise<log::code::weight_decay_invalid>("rmsprop", c.weight_decay);
+            }
+        }
+
         /// Moving average of g^2 per parameter, same index as `params_`.
         std::vector<tensor<T>> square_avg_;
     };

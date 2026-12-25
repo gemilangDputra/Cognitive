@@ -51,10 +51,10 @@ set "TRY_PREFIX=COGNITIVE_TRY_INSTALL"
 set "FORCE_PREFIX=COGNITIVE_FORCE_INSTALL"
 
 rem Whitelists used to validate user input (space separated).
-set "SUPPORTED_USE=blas lapack eigen onednn vision learn"
-set "SUPPORTED_INSTALL=all spdlog stb_image eigen blas lapack onednn ffmpeg"
-set "SUPPORTED_FORCE=all spdlog stb_image eigen blas lapack onednn ffmpeg"
-set "SUPPORTED_ROOT=spdlog stb_image eigen blas lapack onednn ffmpeg"
+set "SUPPORTED_USE=blas lapack eigen onednn vision learn wave"
+set "SUPPORTED_INSTALL=all spdlog stb_image eigen blas lapack onednn ffmpeg sndfile"
+set "SUPPORTED_FORCE=all spdlog stb_image eigen blas lapack onednn ffmpeg sndfile"
+set "SUPPORTED_ROOT=spdlog stb_image eigen blas lapack onednn ffmpeg sndfile"
 
 rem ==========================================
 rem Argument Parser
@@ -186,7 +186,7 @@ rem Only pass -G when the user picked a generator.
 if defined GENERATOR set "CMAKE_ARGS=!CMAKE_ARGS! -G "!GENERATOR!""
 
 rem --use-dependency becomes -DCOGNITIVE_USE_NAME=ON
-rem Enables BLAS, LAPACK, Eigen, oneDNN, the Vision module, or the Learn module.
+rem Enables BLAS, LAPACK, Eigen, oneDNN, or the Vision, Learn or Wave module.
 if defined USE_DEPENDENCY (
     for %%D in ("!USE_DEPENDENCY:,=" "!") do (
         call :to_upper "%%~D"
@@ -390,7 +390,7 @@ echo     --try-install ^<dependency1,dependency2,...^>
 echo         Install missing dependencies with the package manager
 echo         (packages are unpacked into the dependencies directory:
 echo         nothing is installed system wide and no admin rights are needed).
-echo         Supported: all, spdlog, stb_image, eigen, blas, lapack, onednn, ffmpeg
+echo         Supported: all, spdlog, stb_image, eigen, blas, lapack, onednn, ffmpeg, sndfile
 echo(
 echo         Examples:
 echo             --try-install all
@@ -400,7 +400,7 @@ echo     --force-install ^<dependency1,dependency2,...^>
 echo         Clone and build missing dependencies from source (last resort).
 echo         Large libraries (blas, lapack, onednn, ffmpeg) are built too, with a
 echo         warning first: this can take a long time (logs in the dependencies directory).
-echo         Supported: all, spdlog, stb_image, eigen, blas, lapack, onednn, ffmpeg
+echo         Supported: all, spdlog, stb_image, eigen, blas, lapack, onednn, ffmpeg, sndfile
 echo(
 echo     --dependency-root ^<name=path[,name=path...]^>
 echo         Use your own copy of a dependency. Nothing is searched or installed for it.
@@ -413,7 +413,7 @@ echo(
 echo DEPENDENCY SELECTION:
 echo     --use-dependency ^<dependency1,dependency2,...^>
 echo         Enable dependencies / modules in the build.
-echo         Supported: blas, lapack, eigen, onednn, vision, learn
+echo         Supported: blas, lapack, eigen, onednn, vision, learn, wave
 echo(
 echo         Examples:
 echo             --use-dependency blas,lapack

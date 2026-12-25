@@ -1,122 +1,153 @@
-## [Unreleased]
+# Changelog
 
-The project version is now 1.0.0 (`project(cognitive VERSION 1.0.0)` in `CMakeLists.txt`, and `test_version`).
+## [Unreleased] - refactor in progress, not a release
+
+Kernel modularization is incomplete. Not ready for release.
+
+### Changed (breaking: include paths; kernel modularization, in progress)
+- `core/`, `shape/`, and `detail/` removed; their headers moved to `geometry/`, `tensor/`, and `kernel/native/`.
+- BLAS, LAPACK, Eigen, and oneDNN implementations moved to `kernel/`; `backend/` keeps selection and dispatch.
+- `cognitive_learn/ops/` and `cognitive_learn/backend/` removed; interfaces are in `functional/`, kernels in `kernel/`.
+- Convolution, transposed convolution, pooling, and recurrent ops moved from `include/cognitive/{ops,backend}/` to `include/cognitive_learn/{ops,backend}/`. `<cognitive/tensor/tensor.hpp>` no longer includes convolution; include `<cognitive_learn/ops/conv.hpp>` instead.
+- Element functors, native pooling loops, linear algebra batch loops, softmax, unfold/fold, embedding, and positional encoding moved to `kernel/native/`.
+- `*_impl` implementation blocks moved to `kernel/impl/`; some option and result types moved to `*_plan.hpp`.
+- The oneDNN softmax kernel moved from `backend/onednn.hpp` to `cognitive_learn/backend/softmax_onednn.hpp`.
+- `test_conv` renamed `test_learn_conv`; conv and rnn standalone checks moved to `tests_learn/standalone/`.
+- Namespaces and names are unchanged.
+
+### Known issues (refactor)
+- `ops/arithmetic.hpp`, `functional/rnn.hpp`, and `functional/transformer.hpp` still contain implementation.
+- `cognitive_learn/kernel/dispatch/` (convolution and RNN dispatch) does not follow the `backend/` pattern. Not yet decided whether it moves to `cognitive_learn/backend/`.
+- `cognitive_learn/activation/` still mixes API and kernel code. Not yet verified which loops remain.
+- Naming overlap: `conv`/`convolution`, `pool`/`pooling`, `rnn`/`rnn_layer`.
+- `cognitive_vision`, `cognitive_wave`, `tests_vision`, `tests_wave`, `examples`, and `playground` not yet built after this refactor.
+- Full test suite with all accelerator backends not yet run.
+
+## [1.0.0] - early release, not yet stable
+
+Early 1.0.0. The API and build options may still change before a stable release.
 
 ### Added
-- `save` and `load<T>`: tensors to and from `.cten` files and streams (new `cognitive/io/` headers `binary`, `codec`, `codec_builtin`, `cten`, `save`, `load`).
-  - `cognitive::save(t, "weights")` writes `weights.cten`; `cognitive::load<float>("weights")` reads it. `.cten` is added unless the name already ends with it. Both also take a binary `std::ostream` / `std::istream`, so several tensors can follow each other in one stream.
-  - File layout, all little-endian: magic number `43 54 45 4E` ("CTEN"), format version, flags, element type name, rank, shape, size of the data, then the elements flat in row-major order. Views, slices and column-major tensors save by their logical content.
-  - `load<T>` takes an optional memory layout (`load<float>(file, layout::column_major)`) and `autograd::requires_grad`. The result owns its storage. Gradients are not saved.
-  - `io::inspect(file)` reads the header only: element type, shape, size of the data.
-  - The element type must have an `io::codec<T>`: a trait with `name`, `encode` and `decode` (and an optional `fixed_size`). `bool`, the integers and `float` / `double` have one, with exact bits for floating point. A type without one does not compile. `io::writer` and `io::reader` write and read little-endian bytes for a codec.
-  - `load<T>` refuses a file whose element type name differs from `codec<T>::name` (`std::invalid_argument`), and a missing, damaged, cut-short, non-cten or newer-version file raises `std::runtime_error`.
-  - Error codes 1101–1107: cannot open, write failed, bad magic number, unsupported version, truncated data, damaged data, element type mismatch.
-- `cat` and `stack`, joining tensors along an existing dimension and along a new one.
-  - Free functions: `cognitive::cat({a, b}, 1)`, `cognitive::stack(parts, 0)`. They take a braced list, a `std::vector` or a `std::span`.
-  - Members: `a.cat(b, 1)`, `a.stack({b, c}, 0)`.
-  - In-place: `a.cat_(b, 0)`, `a.stack_(b, 0)`. The handle becomes the result, and other handles on the old storage are unaffected.
-  - The result has its own storage. The inputs can be views, non-contiguous, or in column-major layout.
+- `save` and `load<T>`: tensors to and from `.cten` files and streams (`cognitive/io/` headers `binary`, `codec`, `codec_builtin`, `cten`, `save`, `load`).
+  - `cognitive::save(t, "weights")` writes `weights.cten`; `cognitive::load<float>("weights")` reads it. `.cten` is added unless the name already ends with it. Both also take a binary `std::ostream` / `std::istream`.
+  - File layout, all little-endian: magic `43 54 45 4E` ("CTEN"), format version, flags, element type name, rank, shape, data size, then elements in row-major order. Views, slices, and column-major tensors save by their logical content.
+  - `load<T>` takes an optional memory layout and `autograd::requires_grad`. The result owns its storage. Gradients are not saved.
+  - `io::inspect(file)` reads the header only.
+  - The element type needs an `io::codec<T>` (`name`, `encode`, `decode`, optional `fixed_size`). `bool`, the integers, `float`, and `double` have one, with exact bits for floating point. `io::writer` and `io::reader` handle little-endian bytes.
+  - `load<T>` refuses a mismatched element type name (`std::invalid_argument`). Missing, damaged, cut-short, non-cten, or newer-version files raise `std::runtime_error`.
+  - Error codes 1101–1107: cannot open, write failed, bad magic, unsupported version, truncated data, damaged data, element type mismatch.
+- `cat` and `stack`, joining tensors along an existing or new dimension.
+  - Free functions `cognitive::cat({a, b}, 1)` and `cognitive::stack(parts, 0)` take a braced list, `std::vector`, or `std::span`. Members: `a.cat(b, 1)`, `a.stack({b, c}, 0)`.
+  - In-place: `a.cat_(b, 0)`, `a.stack_(b, 0)`. The handle becomes the result; other handles on the old storage are unaffected.
+  - The result has its own storage. Inputs may be views, non-contiguous, or column-major.
   - Autograd: each input receives its slice of the output gradient. Inputs that need no gradient receive none.
+  - Error codes 119–122: empty list, 0-d input, rank mismatch, shape mismatch.
 - In-place `broadcast_to_`, `as_const_`, and `detach_`.
-- `autograd::record` overload that takes a `std::span` of inputs, so an operation can take a number of inputs known only at run time. The existing `std::array` form still works.
+- `autograd::record` overload taking a `std::span` of inputs, so an operation can take a run-time number of inputs. The `std::array` form still works.
 - `autograd::needs_graph` for a list of tensors.
-- Error codes 119–122 for joins: empty list, 0-d input, rank mismatch, and shape mismatch.
-- `conv1d`, `conv2d` and `conv3d` (`ops/conv.hpp`): convolution with stride, zero padding, dilation, groups, an optional bias and autograd.
-  - Shapes: input `{N, C_in, ...}` or `{C_in, ...}`, weight `{C_out, C_in / groups, kernel...}`, bias `{C_out}`. Without a batch dimension the output has none either. "Convolution" is cross-correlation: the kernel is not flipped.
-  - Calls: `conv2d(x, w)`, `conv2d(x, w, bias)`, `conv2d(x, w, opts)`, `conv2d(x, w, bias, opts)`, with `opts` a `conv_options<D>` (`conv1d_options`, `conv2d_options`, `conv3d_options`) such as `{.stride = {2, 2}, .padding = {1, 1}, .dilation = {1, 1}, .groups = 1}`.
-  - Backend selector: `conv2d<backend::onednn>(x, w, bias)`, like `matmul`. It applies to the forward pass and to both gradients.
-    - `native`: direct kernels, parallel over output channels, any element type with `+` and `*`.
-    - `blas`: im2col + one `gemm` per sample and group (`float`, `double`).
-    - `onednn`: oneDNN convolution, forward and backward data / weights (`float`). It lets oneDNN pick its memory format and reorders only when needed; primitives are cached per thread and shape.
-    - `eigen`, `lapack`: report an error, because they have no convolution.
-    - `automatic` (default): oneDNN for `float`, then BLAS for `float` and `double`, then native. An accelerator is used only when compiled in, enabled, and the problem has at least `backend::onednn_min_conv_work` / `backend::blas_min_conv_work` (2^16) multiply-adds. When oneDNN has no implementation for a call, `automatic` continues with BLAS or native.
-  - `enable_onednn(false)` / `enable_blas(false)` steer `automatic` at run time, and `backend::last_used()` reports the backend of the last convolution.
-  - Autograd: gradients of the input, the weight and the bias, each only when requested. The gradients are plain tensors: the backward pass is not differentiable (no second derivative).
-  - Non-contiguous inputs and weights are accepted; they are packed once. Empty batches give an empty output.
-  - Rough timing on one core, `conv2d` of `{8, 32, 64, 64}` by `{64, 32, 3, 3}` with padding 1, `float`: native 262 ms, BLAS 18 ms, oneDNN 11 ms.
-- oneDNN support for convolution (`backend/conv_onednn.hpp`) and a BLAS im2col path (`backend/conv_blas.hpp`); the dispatcher is `backend/conv_dispatch.hpp` and the native kernels are `ops/conv_native.hpp`.
-- Error codes 420–426 for convolutions: wrong input rank, wrong weight shape, invalid `groups`, channel mismatch, stride or dilation below 1, wrong bias shape, and a padded input smaller than the dilated kernel.
-- `properties::numeric_traits<T>` (`properties/numeric_traits.hpp`), with the helpers `properties::is_nan(x)` and `properties::epsilon<T>()`: the two facts about an element type that operators cannot show, "can it hold a NaN?" and "what is its machine epsilon?".
-  - For a type with a `std::numeric_limits` specialization they follow it. For any other type, `is_nan` asks the type (`!(x == x)`, and `false` when there is no `==`) and `epsilon` is measured with `+`, `*`, `/` and `==`.
+- `cholesky`, `qr`, `lu` (`ops/factorizations.hpp`); `eig`, `eigvals`, `eigh`, `eigvalsh`, `schur` (`ops/eigenvalues.hpp`); `trace`, `rank`, `cond` (`ops/matrix_properties.hpp`); `lstsq` (`ops/lstsq.hpp`). Free functions and members, batched, on native, Eigen, and LAPACK backends (`trace` is native only).
+  - Gradients for `trace`, `eigvalsh`, `cholesky`, and `lstsq` (`solution`, full rank only).
+  - Error codes 427–431: not symmetric, not positive definite, no convergence, empty matrix, rank-deficient `lstsq` gradient.
+- `conv1d`, `conv2d`, `conv3d` (`ops/conv.hpp`): convolution with stride, zero padding, dilation, groups, optional bias, and autograd.
+  - Shapes: input `{N, C_in, ...}` or `{C_in, ...}`, weight `{C_out, C_in / groups, kernel...}`, bias `{C_out}`. Without a batch dimension the output has none either. Convolution is cross-correlation: the kernel is not flipped.
+  - Calls: `conv2d(x, w)`, `conv2d(x, w, bias)`, `conv2d(x, w, opts)`, `conv2d(x, w, bias, opts)`, with `opts` a `conv_options<D>` (`conv1d_options`, `conv2d_options`, `conv3d_options`), e.g. `{.stride = {2, 2}, .padding = {1, 1}, .dilation = {1, 1}, .groups = 1}`.
+  - Backend selector: `conv2d<backend::onednn>(x, w, bias)`, as with `matmul`. It applies to the forward pass and both gradients.
+    - `native`: direct kernels, parallel over output channels, any type with `+` and `*`.
+    - `blas`: im2col plus one `gemm` per sample and group (`float`, `double`).
+    - `onednn`: oneDNN forward and backward data/weights (`float`). oneDNN picks its memory format; reorders only when needed; primitives are cached per thread and shape.
+    - `eigen`, `lapack`: report an error (no convolution).
+    - `automatic` (default): oneDNN for `float`, then BLAS for `float` and `double`, then native. An accelerator is used only if compiled in, enabled, and the problem has at least `backend::onednn_min_conv_work` / `backend::blas_min_conv_work` (2^16) multiply-adds. If oneDNN has no implementation for a call, `automatic` continues with BLAS or native.
+  - `enable_onednn(false)` / `enable_blas(false)` steer `automatic` at run time; `backend::last_used()` reports the backend of the last convolution.
+  - Autograd: gradients of input, weight, and bias, each only when requested. Gradients are plain tensors; the backward pass is not differentiable.
+  - Non-contiguous inputs and weights are accepted and packed once. Empty batches give an empty output.
+  - Rough timing on one core, `conv2d` of `{8, 32, 64, 64}` by `{64, 32, 3, 3}`, padding 1, `float`: native 262 ms, BLAS 18 ms, oneDNN 11 ms.
+  - Error codes 420–426: wrong input rank, wrong weight shape, invalid `groups`, channel mismatch, stride or dilation below 1, wrong bias shape, padded input smaller than the dilated kernel.
+- `transposed_conv{1,2,3}d` (`ops/conv_transpose.hpp`, autograd; native, BLAS, oneDNN) and `pointwise_conv{1,2,3}d`, in `functional::` and `nn::` forms. Error code 1051.
+- `max_pool{1,2,3}d` and `avg_pool{1,2,3}d` (`ops/pool.hpp`, autograd) with `native` and `onednn` backends, `ceil_mode`, `dilation` for max pooling; `global_avg_pool`.
+- `rnn`, `lstm`, `gru` in `functional::` and `nn::` forms: stacked, bidirectional, dropout between layers, `float` and `double`, weights laid out as in PyTorch.
+  - Core op `cognitive::rnn_layer` (`ops/rnn.hpp`, autograd) with `backend/rnn_dispatch.hpp` (`automatic`, `native`, `onednn`) and `backend/rnn_onednn.hpp` (forward and backward).
+- `scaled_dot_product_attention` (causal flag, additive mask, dropout), `self_attention`, `cross_attention`, `multi_head_attention` (optional RoPE). The backend selector, including `onednn`, runs the matrix products and softmax.
+- `positional_encoding` (sinusoidal) and `rotary_embedding`.
+- `transformer_encoder_layer`, `transformer_encoder`, `transformer_decoder_layer`, `transformer_decoder` in `functional::` and `nn::` forms.
+- `nn::residual` container, with an optional `nn::shortcut` layer.
+- `functional::unfold`, `fold`, `unfold_nd`, `fold_nd`.
+- `loss::sparse_categorical_cross_entropy_with_logits` (class indices as targets) and `loss::huber`.
+- Gradient clipping on `sgd`, `adam`, `rmsprop`: `set_grad_clip_norm`, `set_grad_clip_value`, `clear_grad_clip`. Applies inside `step()`, leaves stored gradients unchanged, and is not saved in `.copt`. With norm clipping, a step with a NaN or Inf norm is skipped with a warning.
+- `weight_decay` (L2) for `sgd` and `rmsprop`; `nesterov` for `sgd`. Written to `.copt` only when on, so older files are byte-identical and still load.
+- Error codes 1041–1046 (clipping and weight decay), 1047–1050 (attention, positional encoding, pooling), 1052–1055 (recurrent and transformer ops).
+- `properties::numeric_traits<T>` (`properties/numeric_traits.hpp`) with `properties::is_nan(x)` and `properties::epsilon<T>()`.
+  - For types with a `std::numeric_limits` specialization they follow it. For other types, `is_nan` asks the type (`!(x == x)`, `false` without `==`), and `epsilon` is measured with `+`, `*`, `/`, `==`.
   - To state the facts directly, specialize `numeric_traits<T>` deriving from `default_numeric_traits<T>` and override only what differs.
+- `cognitive_wave` (new optional module, alias `cognitive::wave`, from `include/cognitive_wave/`), enabled by `-DCOGNITIVE_USE_WAVE=ON`. See its README.
+  - `wave::signal`: a `tensor<float>` of shape (frames, channels) with sample rate and metadata.
+  - Generators: `sine_wave`, `cosine_wave`, `square_wave`, `sawtooth_wave`, `triangle_wave`, `pulse_wave`, `impulse`, `step_signal`, `ramp_signal`, `white_noises`.
+  - Operations: `normalize`, `rescale`, `shift`, `reverse`, `pad`, `crop`, `window`, `mix`, as free functions and members, with `_inplace` forms where length is kept.
+  - `audio_decoder`, `audio_encoder`, `load_audio`, `save_audio` on libsndfile (WAV, FLAC, Ogg Vorbis, Opus, MP3, AIFF, AU, CAF, as far as libsndfile was built with them).
+  - Error codes 1201–1212, warning codes 1251–1253.
+  - `tests_wave/`, `examples_wave/`; options `COGNITIVE_BUILD_WAVE_TESTS` / `_EXAMPLES`, `COGNITIVE_HAS_WAVE`, `config::has_wave`.
+- Learn (`cognitive_learn`), experimental:
+  - `learn::functional`: `embedding`, `dropout`, `layer_norm`, `batch_norm`, `flatten`, plus the activations repeated in the namespace. `functional.hpp` includes them all; each header compiles on its own.
+    - `embedding(ids, weight, padding_idx)`: ids of any number-like type; gradient to the weight only; repeated ids add up; padding row gets none.
+    - `dropout(x, p, training)`: mask from the library random engine, kept values scaled by `1 / (1 - p)`.
+    - `layer_norm(x, normalized_shape, [weight, bias,] eps)` over the last dimensions; `batch_norm(x, running_mean, running_var, [weight, bias,] training, momentum, eps, channel_dim)` with in-place running statistics.
+    - `functional::conv1d`, `conv2d`, `conv3d` (`functional/conv.hpp`): plain-function form of the convolution layers. `F::conv2d(x, w)`, `F::conv2d(x, w, bias)`, `F::conv2d(x, w, bias, stride, padding, dilation, groups)`, plus `conv_options<D>` overloads for per-dimension values. The first template argument is the backend selector (`automatic` by default). Same shapes, errors 420–426, and gradients as the core ops; the caller owns weight and bias.
+  - New layers on `nn::module`: `nn::embedding`, `nn::dropout`, `nn::layer_norm`, `nn::batch_norm` (`nn/layers/`). `layer_norm` and `batch_norm` take a `batch_layout`.
+  - `nn::flatten<T>(start_dim = 1, end_dim = -1)`: merges every dimension after the batch by default (`{N, C, H, W}` -> `{N, C·H·W}`).
+  - `nn::conv_layer<D, T, B = backend::automatic>` with `nn::conv1d<T, B>`, `nn::conv2d<T, B>`, `nn::conv3d<T, B>`: `(in, out, kernel, stride = 1, padding = 0, dilation = 1, groups = 1)`, one value per dimension or one per dimension (`{3, 5}`). Weight `{out, in / groups, kernel...}`, bias `{out}`, initialised as other layers (`randn / sqrt(fan_in)`, zero bias). Reports kernel 0, stride 0, and invalid groups at construction; core codes 420–426 at run time. Works in `batch_first`. The old spellings keep working.
+  - `nn::batch_layout` (`nn/layout.hpp`): `columns` (samples are columns, `{features, N}`; default and previous behaviour) or `batch_first` (`{N, features...}`).
+    - `nn::linear<T>(in, out, layout = columns)`: with `batch_first` computes `x Wᵀ + b` on `{N, in}` (or `{in}`); bias `{out}`; weight `{out, in}` in both layouts.
+    - `nn::trainer(model, loss, optimizer, layout = columns)`: with `batch_first`, a sample is `input {features...}` and `target {classes}`; a mini-batch is stacked along a new dimension 0 into `{N, features...}` and `{N, classes}`. `predict` takes one sample without a batch dimension. `trainer::layout()` reports the layout.
+  - Training and evaluation modes: `module::train(bool)`, `eval()`, `training()`. `sequential` passes them on. The trainer uses training mode in `fit` / `update` and evaluation mode in `predict` / `evaluate`, and restores the previous mode.
+  - `optimizer::is_optimizer` checks behaviour (`value_type`, `config_type`, `add_param`, `step`, `zero_grad`) and no longer requires deriving from `optimizer_base`. The stricter check is `optimizer::built_on_optimizer_base`. `sgd`, `adam`, `rmsprop` satisfy both.
+  - `save` and `load` for optimizers (`.copt`), on `optimizer_base`: `opt.save("adam")` writes `adam.copt`; `opt.load("adam")` restores it into an optimizer with the same parameters added in the same order. Both also take a binary stream.
+    - Magic `43 4F 50 54` ("COPT"), format version, flags, metadata, data. Metadata: optimizer kind, element type, hyperparameters by name (`learning_rate`, `momentum`, `beta1`, ...), number of parameters. Data: per-parameter state as named `.cten` records: `velocity` (`sgd` with momentum), `m`, `v`, `b1_pow`, `b2_pow` (`adam`), `square_avg` (`rmsprop`). Parameters are not saved.
+    - Loading replaces hyperparameters with the file's, and refuses another optimizer kind, element type, parameter count, or mismatched state shape (`std::invalid_argument`). Everything is read and checked before anything changes, so a refused or damaged file leaves the optimizer unchanged.
+    - `optimizer::inspect_copt(file)` reads the header only. Header functions and constants are in `optimizer/copt.hpp`.
+    - A derived optimizer supports it with `kind`, `visit_config`, `export_state`, and `import_state`.
+    - Error codes 1108 (`io_optimizer`, wrong optimizer kind) and 1109 (`io_mismatch`, file does not fit this optimizer).
+  - `io_magic` names the expected file kind ("is not a cten file", "is not a copt file"); `io::read_exact`, `read_uint`, `read_string`, `read_magic` are public helpers in `cognitive/io/cten.hpp`.
+  - Error codes 1023–1040: `conv_kernel` (1023) and `conv_stride` (1027) are used by the convolution layers; 1024–1026 and 1028 are unused. 1029–1040 cover embedding weight, index and value, dropout probability, normalized shape, norm parameter shape, eps, momentum, batch norm rank, channels and batch size, and layer norm layout.
+  - `embedding` (and `nn::embedding::lookup`) accepts ids of any number-like type (not `bool`). A user-defined id is judged by its value through `long double`, with the same errors for non-whole values (1031) and out-of-range indices (1030).
+- Build: `build.bat`, the Windows version of `build.sh` with the same options; `.gitattributes` keeps CRLF line endings. `build.bat --help` lists `--sanitizer`.
+- Build: `--sanitizer <list>` in `build.sh` and `build.bat`: builds tests and examples with `address`, `thread`, or `undefined` (comma-separated, e.g. `--sanitizer address,undefined`). Each build goes to its own folder (`build/Debug-address+undefined`). `COGNITIVE_SANITIZER` takes the same list; `address,thread` and unknown names are refused at configure time. `BUILD.md` describes this and the Windows runtime DLL requirement.
+- Build: new dependency `sndfile` (libsndfile), required only when the wave module is on. Supports `TRY_INSTALL`, `FORCE_INSTALL` (git tag 1.2.2, shared library), and `COGNITIVE_SNDFILE_ROOT`. `build.sh` / `build.bat` accept `--use-dependency wave` and `sndfile`.
 
 ### Changed
-- NaN handling and epsilon no longer read `std::numeric_limits<T>` directly. A user-defined number without a `numeric_limits` specialization used to get no NaN propagation (`maximum`, `minimum`, `sign`, `relu`, `argmax` / `argmin` and `max` / `min` scans) and an epsilon of 0 (`svd` tolerances, `binary_cross_entropy` clamp). It now behaves like the built-in types. Built-in types behave exactly as before.
-- The comment of `properties/is_number_like.hpp` now says what is true: no concept or `requires` clause asks `std::is_arithmetic` / `std::is_floating_point`, while `if constexpr` fast paths for the built-in types remain inside functions, each with a generic path for every other type.
-
-### Build
-- `--sanitizer <list>` in `build.sh` and `build.bat`: builds the tests and examples with `address`, `thread` or `undefined` (comma-separated, e.g. `--sanitizer address,undefined`). Each sanitizer build goes to its own folder (`build/Debug-address+undefined`).
-- `COGNITIVE_SANITIZER` takes a comma-separated list. `address,thread` is refused at configure time, and so is any unknown name. Before, only one sanitizer could be given.
-- `build.bat`: the `--help` text lists `--sanitizer`.
-- `BUILD.md`: describes `--sanitizer`, the sanitizer build folders, and the Windows runtime DLL requirement.
+- NaN handling and epsilon no longer read `std::numeric_limits<T>` directly. A user-defined number without a `numeric_limits` specialization used to get no NaN propagation (`maximum`, `minimum`, `sign`, `relu`, `argmax`/`argmin`, `max`/`min` scans) and epsilon 0 (`svd` tolerances, `binary_cross_entropy` clamp). It now behaves like built-in types. Built-in types behave as before. `binary_cross_entropy` takes its clamp epsilon from `properties::epsilon<T>()`; `relu` takes its NaN check from `properties::is_nan`.
+- The comment in `properties/is_number_like.hpp` now states what is true: no concept or `requires` clause asks `std::is_arithmetic` / `std::is_floating_point`; `if constexpr` fast paths for built-in types remain inside functions, each with a generic path.
+- Native integer `matmul` reports signed overflow (E0417) instead of undefined behaviour.
+- `run_backward`: a node that receives no gradient no longer blocks the gradient of a shared child.
+- `nn::conv_layer` now calls the `functional::conv*` functions, like other layers call theirs; behaviour unchanged.
+- The project version is `project(cognitive VERSION 1.0.0)` in `CMakeLists.txt` (see `test_version`).
 
 ### Fixed
-- `tensor/join.hpp` includes the tensor definitions it uses (`constructors`, `factories`, `views`, `copy`), so it links on its own. Before, `tensor_join.cpp` (the standalone check) failed to link when `join.hpp` was the first cognitive header.
+- `tensor/join.hpp` includes the tensor definitions it uses (`access`, `constructors`, `factories`, `views`, `copy`), so it links on its own. `tests/standalone/tensor_join.cpp` now links.
+- `parallel_for` rethrows a worker exception on the caller instead of calling `std::terminate`.
+- `cognitive_vision`: in-place `store()` locks both images in a fixed order (no deadlock).
+- Destroying a very long autograd graph no longer overflows the stack.
 
 ### Tests
-- `near` is renamed `is_near` in the tests, because the name collided with `Definition`.
-- New `test_io`: the exact bytes of a file, round trips of every built-in type (special floating-point values bit for bit, scalars, empty and large tensors), views and layouts, files and streams, a custom codec, a wrong element type, and every cut-short prefix of a file. Standalone checks `tests/standalone/io_save.cpp` and `io_load.cpp`.
-- New `test_join`: values, layouts, view inputs, errors, gradients (including repeated and empty inputs), `no_grad`, and in-place forms.
-- New standalone check `tests/standalone/tensor_join.cpp`.
-- New `test_conv`: `conv1d`, `conv2d` and `conv3d` against a direct reference (stride, padding, dilation, groups, depthwise, with and without bias, batched and not), every compiled-in backend against native, gradients against finite differences in all three dimensionalities, `float` gradients of oneDNN and BLAS against native, run-time switches, non-contiguous and shared-storage operands, errors, `no_grad`.
-- New standalone check `tests/standalone/ops_conv.cpp`.
-- New `test_numeric_traits`: built-in types against `numeric_limits`, a float wrapper without a `numeric_limits` specialization (NaN detection, measured epsilon, NaN propagation through `maximum` / `minimum`), a type without `==`, and an explicit specialization.
+- `near` renamed `is_near` in tests, because the name collided with `Definition`.
+- `test_io`: exact file bytes, round trips of all built-in types (special floating-point values bit for bit, scalars, empty and large tensors), views and layouts, files and streams, a custom codec, wrong element type, every cut-short prefix. Standalone checks `io_save.cpp`, `io_load.cpp`.
+- `test_join`: values, layouts, view inputs, errors, gradients (repeated and empty inputs), `no_grad`, in-place forms. Standalone `tensor_join.cpp`.
+- `test_conv`: `conv1d`/`conv2d`/`conv3d` against a direct reference (stride, padding, dilation, groups, depthwise, with/without bias, batched/unbatched); every compiled backend against native; gradients against finite differences in 1–3D; `float` gradients of oneDNN and BLAS against native; run-time switches; non-contiguous and shared-storage operands; errors; `no_grad`. Standalone `ops_conv.cpp`.
+- `test_numeric_traits`: built-in types against `numeric_limits`; a float wrapper without a specialization (NaN detection, measured epsilon, NaN propagation through `maximum`/`minimum`); a type without `==`; an explicit specialization.
+- `test_decomp` and standalone checks for the four new factorization headers.
+- `test_learn_conv` (renamed from `test_conv`); conv and rnn standalone checks in `tests_learn/standalone/` (`cognitive_learn_standalone_check`).
+- `test_learn_sequence`: rnn, lstm, gru, transformer, residual, unfold/fold. Standalone check for `ops/rnn.hpp`.
+- `test_learn_loss`: categorical cross-entropy in row and column layouts, per-sample values, unknown reduction.
+- `optimizer_io`: `.copt` round trips and refusals.
+- `learn_functional`: `conv1d`/`conv2d`/`conv3d` against core ops (plain numbers and options give the same result; per-dimension option
+- `nn_layers`: `linear` in `batch_first` (shape, values, one sample, gradients, wrong feature count), and `flatten`.
+- `nn_trainer`: `batch_first` batches, a conv model (`conv2d`, `relu`, `flatten`, `linear`) trained and evaluated through the trainer, `predict` without a batch dimension, a `batch_first` linear model, a sample of another shape. The column-layout test passes class dimension 0 to the loss.
+- `nn_conv1d`: `nn::conv1d` against a direct reference for several stride and padding combinations, gradients, empty batch, errors.
+- `nn_conv_nd`: shapes, parity with core ops, gradients, per-dimension options, groups, `conv1d` as `conv_layer<1, T>` with dilation, errors.
+- `optimizer`: `is_optimizer` accepts a hand-made optimizer not deriving from `optimizer_base`, rejects one without `zero_grad`; `built_on_optimizer_base` tells them apart.
 
-### Learn (experimental)
-- `save` and `load` for optimizers (`.copt` files), on `optimizer_base`, so `sgd`, `adam` and `rmsprop` have them: `opt.save("adam")` writes `adam.copt`, `opt.load("adam")` restores it into an optimizer that has the same parameters added in the same order. Both also take a binary stream.
-  - The file is made like a `.cten` file: magic number `43 4F 50 54` ("COPT"), format version, flags, then metadata, then data. The metadata says which optimizer it is (`"sgd"`, `"adam"`, `"rmsprop"`), the element type, the hyperparameters by name (`learning_rate`, `momentum`, `beta1`, ...) and the number of parameters. The data is the state of each parameter as named tensors, each a complete `.cten` record: `velocity` (`sgd` with momentum), `m`, `v`, `b1_pow`, `b2_pow` (`adam`), `square_avg` (`rmsprop`). The parameters are not saved.
-  - Loading replaces the hyperparameters of the optimizer with those of the file, and refuses a file of another optimizer kind, another element type, another number of parameters, or a state whose shape does not fit (`std::invalid_argument`). It reads and checks everything before changing anything, so a refused or damaged file leaves the optimizer as it was.
-  - `optimizer::inspect_copt(file)` reads the header only. Header functions and constants are in `optimizer/copt.hpp`.
-  - A derived optimizer supports it with `kind`, `visit_config`, `export_state` and `import_state`.
-  - Error codes 1108 (`io_optimizer`, wrong kind of optimizer) and 1109 (`io_mismatch`, the file does not fit this optimizer).
-  - `io_magic` now names the kind of file it expected ("is not a cten file", "is not a copt file"), and `io::read_exact`, `read_uint`, `read_string` and `read_magic` are public helpers in `cognitive/io/cten.hpp`.
-- New learn test `optimizer_io`.
-- `nn::batch_layout` (`nn/layout.hpp`): where the batch dimension sits, `columns` (samples are columns, `{features, N}`; the default and the previous behaviour) or `batch_first` (`{N, features...}`).
-  - `nn::linear<T>(in, out, layout = columns)`: with `batch_first` it computes `x Wᵀ + b` on `{N, in}` (or `{in}`) and the bias is `{out}`. The weight is `{out, in}` in both layouts.
-  - `nn::trainer(model, loss, optimizer, layout = columns)`: with `batch_first` a sample is `input {features...}` (no batch dimension, e.g. `{C, H, W}`) and `target {classes}`, and a mini-batch is stacked along a new dimension 0 into `{N, features...}` and `{N, classes}`. `predict` takes one sample without a batch dimension. The loss then sees `{N, classes}`, so the default class dimension -1 is the right one. `trainer::layout()` reports it.
-  - The layout is an argument of each layer and of the trainer that depend on it. It is not checked across them.
-- `nn::flatten<T>` (`nn/layers/flatten.hpp`): merges every dimension after the batch, `{N, C, H, W}` -> `{N, C·H·W}`, so a convolution can feed `nn::linear`.
-- `nn::conv_layer<D, T>` (`nn/layers/conv_nd.hpp`) with the aliases `nn::conv1d<T>`, `nn::conv2d<T>` and `nn::conv3d<T>`: `(in, out, kernel, stride = 1, padding = 0, dilation = 1, groups = 1)`, with one value for every dimension or one per dimension (`{3, 5}`).
-  - Weight `{out, in / groups, kernel...}`, bias `{out}`, initialised like the other layers (`randn / sqrt(fan_in)`, zero bias). The same shapes the core `conv1d` / `conv2d` / `conv3d` take, so a layer is a thin owner of the two parameters around that op and runs on oneDNN, BLAS or native.
-  - They report kernel 0, stride 0 and invalid groups at construction, and the core codes 420–426 at run time.
-  - They work in `batch_first`: input `{C_in, ...}` or `{N, C_in, ...}`. Train them with `trainer(..., batch_layout::batch_first)`.
-- Error codes 1023–1028 were reserved for a separate conv1d layer. `conv_kernel` (1023) and `conv_stride` (1027) are used by the convolution layers; the others (1024–1026, 1028) are not used.
-
-- `learn::functional` (`cognitive_learn/functional/`): plain functions `embedding`, `dropout`, `layer_norm`, `batch_norm` and `flatten`, plus the activations repeated in the namespace. `functional.hpp` includes them all; each header compiles on its own.
-  - `embedding(ids, weight, padding_idx)`: ids of any number type; gradient to the weight only, repeated ids add up, the padding row gets none.
-  - `dropout(x, p, training)`: mask from the library random engine, kept values scaled by `1 / (1 - p)`.
-  - `layer_norm(x, normalized_shape, [weight, bias,] eps)` over the last dimensions, and `batch_norm(x, running_mean, running_var, [weight, bias,] training, momentum, eps, channel_dim)` with in-place running statistics.
-- New layers on `nn::module`: `nn::embedding`, `nn::dropout`, `nn::layer_norm` and `nn::batch_norm` (`nn/layers/`), each calling the matching function. `nn::layer_norm` and `nn::batch_norm` take a `batch_layout`.
-- `nn::flatten<T>(start_dim = 1, end_dim = -1)`: the merged range can now be chosen; the default behaves as before.
-- Backend selector for the convolution layers: `nn::conv_layer<D, T, B = backend::automatic>`, `nn::conv1d<T, B>`, `nn::conv2d<T, B>`, `nn::conv3d<T, B>`. It applies to the forward pass and both gradients and is strict like the core ops. The old spellings keep working.
-- Training and evaluation modes: `module::train(bool)`, `eval()`, `training()`; `sequential` passes them on; the trainer uses training mode in `fit` / `update` and evaluation mode in `predict` / `evaluate`, and restores the previous mode.
-- Error codes 1029–1040: embedding weight, index and value, dropout probability, normalized shape, norm parameter shape, eps, momentum, batch norm rank, channels and batch size, and layer norm layout.
-- `build.bat`: the Windows version of `build.sh` with the same options, and `.gitattributes` so it keeps CRLF line endings.
-- `functional::embedding` (and so `nn::embedding::lookup`) takes ids of any number-like type, not only the built-in arithmetic types: the constraint is `properties::number_like` (not `bool`) instead of `std::is_arithmetic_v`. A user-defined id is judged by its value, through `long double`, with the same errors for a non-whole value (1031) and an index out of range (1030). Built-in id types take the same code path as before.
-- `optimizer::is_optimizer` now checks behaviour: `value_type`, `config_type`, `add_param`, `step` and `zero_grad`. It no longer requires deriving from `optimizer_base`, which makes it agree with the trainer's `optimizer_like`. The old, stricter question is the new concept `optimizer::built_on_optimizer_base`, for code that needs the base's `save` and `load`. `sgd`, `adam` and `rmsprop` satisfy both.
-- `functional::conv1d`, `conv2d` and `conv3d` (`functional/conv.hpp`): convolution as a plain function, the functional form of `nn::conv1d`, `nn::conv2d` and `nn::conv3d`.
-  - `F::conv2d(x, w)`, `F::conv2d(x, w, bias)`, `F::conv2d(x, w, bias, stride, padding, dilation, groups)`: `stride`, `padding` and `dilation` are one number used in every spatial dimension, and every argument after the weight (or bias) has a default. For one value per dimension there are overloads that take a `conv_options<D>`: `F::conv2d(x, w, bias, {.stride = {2, 1}, .padding = {1, 0}})`.
-  - The first template argument is the backend selector, `F::conv2d<backend::native>(x, w, bias)`, strict like the core op and `automatic` by default.
-  - Same shapes, error codes 420–426 and gradients as the core `cognitive::conv1d` / `conv2d` / `conv3d` (the backward pass is not differentiable). The caller owns the weight and the bias.
-  - `functional.hpp` includes it. `nn::conv_layer` (and so `nn::conv1d` / `conv2d` / `conv3d`) now calls these functions, like the other layers call theirs; its behaviour is unchanged.
-- `binary_cross_entropy` takes its clamp epsilon from `properties::epsilon<T>()`, and `relu` its NaN check from `properties::is_nan` (see Changed above).
-
-### Learn tests
-- New `learn_functional` and `nn_new_layers`: values, gradients against finite differences, modes, backend selector, and invalid arguments for the new functions and layers.
-- Registered learn tests: `learn_activation`, `learn_text`, `learn_loss`, `optimizer`, `nn_layers`, `nn_trainer`, `nn_conv1d`, `nn_conv_nd`, `learn_functional`, `nn_new_layers`.
-- `nn_layers`: `linear` in `batch_first` (shape, values against the formula, one sample, gradients, wrong feature count) and `flatten`.
-- `nn_trainer`: `batch_first` batches, a convolution model (`conv2d`, `relu`, `flatten`, `linear`) trained and evaluated through the trainer, `predict` without a batch dimension, a `batch_first` linear model, and a sample of another shape. The column-layout test now passes the class dimension 0 to the loss.
-- `nn_conv1d`: `nn::conv1d` against a direct reference for several stride and padding combinations (single sample and batch), gradients with stride and padding, empty batch, and error cases.
-- `nn_conv_nd`: shapes, parity with the core ops, gradients, per-dimension options, groups, `conv1d` as `conv_layer<1, T>` with dilation, and errors.
-- New `test_learn_loss`: categorical cross-entropy in row and column layouts, per-sample values, and an unknown reduction.
-- `learn_functional`: `conv1d`, `conv2d` and `conv3d` against the core ops (plain numbers and options give the same result, per-dimension options, dilation and groups, a single sample, a named backend), gradients of the input, the weight and the bias against finite differences, `no_grad`, and the invalid arguments.
-- `learn_functional`: `embedding` with a user-defined fixed-point id type (values, a fractional id, an id out of range).
-- `optimizer`: `is_optimizer` accepts a hand-made optimizer that does not derive from `optimizer_base`, rejects one without `zero_grad`, and `built_on_optimizer_base` tells them apart.
-
-#### Known limitations
+### Known limitations
 - The layout is not checked between layers and trainer; a mismatch shows up as a shape error or a wrong result.
 - `nn::softmax` and the losses still take the class dimension explicitly (0 for `columns`, -1 for `batch_first`).
-- `batch_first` is supported by `linear`, `flatten`, the convolution layers and the trainer. The element-wise layers work in either layout.
-- Only zero padding, equal on both sides; no `same` mode, transposed convolution or pooling yet.
+- `batch_first` is supported by `linear`, `flatten`, the convolution layers, and the trainer. Element-wise layers work in either layout.
+- Only zero padding, equal on both sides; no `same` mode, transposed convolution, or pooling in the layers yet.
 - The core convolution backward pass is not differentiable (no higher-order gradients).
-- The convolution tests ran on Linux (GCC 13) with OpenBLAS 0.3 and oneDNN 3.1, and in a build without any backend. They have not been run on Windows, macOS or Alpine, nor with MKL. The layout changes (`batch_layout`, `flatten`, the trainer) and the tests that cover them have not been compiled or run yet.
+- Convolution tests ran on Linux (GCC 13) with OpenBLAS 0.3 and oneDNN 3.1, and in a build without any backend. Not run on Windows, macOS, Alpine, or with MKL. The layout changes (`batch_layout`, `flatten`, trainer) and their tests have not been compiled or run yet.

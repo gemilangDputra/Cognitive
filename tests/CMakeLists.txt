@@ -5,7 +5,7 @@ set(COGNITIVE_TESTS
     backend
     blas
     construct
-    conv
+    decomp
     diag
     error
     hardening
@@ -33,10 +33,10 @@ foreach(name IN LISTS COGNITIVE_TESTS)
 endforeach()
 
 # Every public header, source and generated, compiles on its own and twice in a row.
-# The headers of include/cognitive_vision/ and include/cognitive_learn/ belong to optional modules
+# The headers of include/cognitive_vision/, cognitive_learn/ and cognitive_wave/ belong to optional modules
 # and are checked by their own tests (they refuse to compile when the module is not enabled).
 cognitive_add_header_check(cognitive_header_check
-    EXCLUDE "^cognitive_(vision|learn)/"
+    EXCLUDE "^cognitive_(vision|learn|wave)/"
     INCLUDE_DIRS
         "${PROJECT_SOURCE_DIR}/include"
         "${PROJECT_BINARY_DIR}/generated"

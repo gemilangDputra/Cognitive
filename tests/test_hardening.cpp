@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <limits>
 #include <stdexcept>
+#include <vector>
 
 #include <cognitive/cognitive.hpp>
 
@@ -200,11 +201,27 @@ static void saved_tensor_versions() {
     CHECK_EQ(view.version(), w.version());
 }
 
+static void integer_matmul_overflow() {
+    const int imax_ = std::numeric_limits<int>::max();
+    const auto big = tensor<int>::full({1, 1}, imax_), two = tensor<int>::full({1, 1}, 2);
+    const auto one = tensor<int>::full({1, 1}, 1);
+    CHECK_THROWS(big.matmul(two), std::overflow_error);                   // multiply
+    const std::vector<int> r{imax_, 1};
+    const auto row = tensor<int>::from_flat({1, 2}, r), col = tensor<int>::full({2, 1}, 1);
+    CHECK_THROWS(row.matmul(col), std::overflow_error);                   // accumulate
+    CHECK_EQ(big.matmul(one).at({0, 0}), std::numeric_limits<int>::max());
+
+    // large enough to run on worker threads: must throw, not terminate
+    const auto huge = tensor<int>::full({128, 128}, 1 << 20);
+    CHECK_THROWS(huge.matmul(huge), std::overflow_error);
+}
+
 int main() {
     integer_arithmetic();
     sum_and_mean();
     scalar_conversion();
     nan_in_extrema();
     saved_tensor_versions();
+    integer_matmul_overflow();
     return test::exit_code();
 }

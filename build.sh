@@ -51,11 +51,11 @@ TRY_PREFIX="COGNITIVE_TRY_INSTALL"
 FORCE_PREFIX="COGNITIVE_FORCE_INSTALL"
 
 # Whitelists used to validate user input.
-SUPPORTED_USE=(blas lapack eigen onednn vision learn)
+SUPPORTED_USE=(blas lapack eigen onednn vision learn wave)
 # Large libraries (blas, lapack, onednn, ffmpeg) can be built from source too, but it takes long.
-SUPPORTED_INSTALL=(all spdlog stb_image eigen blas lapack onednn ffmpeg)
-SUPPORTED_FORCE=(all spdlog stb_image eigen blas lapack onednn ffmpeg)
-SUPPORTED_ROOT=(spdlog stb_image eigen blas lapack onednn ffmpeg)
+SUPPORTED_INSTALL=(all spdlog stb_image eigen blas lapack onednn ffmpeg sndfile)
+SUPPORTED_FORCE=(all spdlog stb_image eigen blas lapack onednn ffmpeg sndfile)
+SUPPORTED_ROOT=(spdlog stb_image eigen blas lapack onednn ffmpeg sndfile)
 SUPPORTED_SANITIZER=(address thread undefined)
 
 # ==========================================
@@ -93,7 +93,7 @@ DEPENDENCY INSTALLATION:
         Install missing dependencies with the package manager
         (packages are unpacked into the dependencies directory:
         nothing is installed system wide and no root is needed).
-        Supported: all, spdlog, stb_image, eigen, blas, lapack, onednn, ffmpeg
+        Supported: all, spdlog, stb_image, eigen, blas, lapack, onednn, ffmpeg, sndfile
 
         Examples:
             --try-install all
@@ -103,7 +103,7 @@ DEPENDENCY INSTALLATION:
         Clone and build missing dependencies from source (last resort).
         Large libraries (blas, lapack, onednn, ffmpeg) are built too, with a
         warning first: this can take a long time (logs in the dependencies directory).
-        Supported: all, spdlog, stb_image, eigen, blas, lapack, onednn, ffmpeg
+        Supported: all, spdlog, stb_image, eigen, blas, lapack, onednn, ffmpeg, sndfile
 
     --dependency-root <name=path[,name=path...]>
         Use your own copy of a dependency. Nothing is searched or installed for it.
@@ -115,7 +115,7 @@ DEPENDENCY INSTALLATION:
 DEPENDENCY SELECTION:
     --use-dependency <dependency1,dependency2,...>
         Enable dependencies / modules in the build.
-        Supported: blas, lapack, eigen, onednn, vision, learn
+        Supported: blas, lapack, eigen, onednn, vision, learn, wave
 
         Examples:
             --use-dependency blas,lapack
@@ -356,7 +356,7 @@ if [[ -n "$GENERATOR" ]]; then
 fi
 
 # --use-dependency -> -DCOGNITIVE_USE_<NAME>=ON
-# Enables BLAS, LAPACK, Eigen, oneDNN, the Vision module, or the Learn module.
+# Enables BLAS, LAPACK, Eigen, oneDNN, or the Vision, Learn or Wave module.
 for dep in "${USE_DEPENDENCY[@]+"${USE_DEPENDENCY[@]}"}"; do
     CMAKE_ARGS+=("-D${USE_PREFIX}_$(to_upper "$dep")=ON")
 done

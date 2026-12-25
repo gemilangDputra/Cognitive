@@ -5,7 +5,7 @@
 #include <ostream>
 #include <utility>
 
-#include <cognitive/core/definition.hpp>
+#include <cognitive/tensor/definition.hpp>
 #include <cognitive/log/report.hpp>
 #include <cognitive/memory/storage.hpp>
 

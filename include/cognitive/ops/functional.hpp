@@ -18,6 +18,7 @@
 #include <cognitive/ops/norm.hpp>
 #include <cognitive/ops/reduce.hpp>
 #include <cognitive/tensor/core.hpp>
+#include <cognitive/kernel/impl/functional.hpp>
 
 /**
  * @file functional.hpp
@@ -41,11 +42,6 @@
  */
 
 namespace cognitive {
-    namespace detail {
-        template<class X> inline constexpr bool is_tensor_v = false;
-        template<class T> inline constexpr bool is_tensor_v<tensor<T>> = true;
-        template<class X> concept tensor_arg = is_tensor_v<std::remove_cvref_t<X>>;
-    }
 
     // ---- reductions ----------------------------------------------------------
     template<typename T> requires properties::can_add<T>

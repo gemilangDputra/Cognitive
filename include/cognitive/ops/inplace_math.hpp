@@ -3,13 +3,13 @@
 #include <string_view>
 
 #include <cognitive/autograd/mode.hpp>
-#include <cognitive/backend/blas.hpp>
-#include <cognitive/backend/eigen.hpp>
-#include <cognitive/backend/onednn.hpp>
+#include <cognitive/kernel/blas/blas.hpp>
+#include <cognitive/kernel/eigen/eigen.hpp>
+#include <cognitive/kernel/onednn/onednn.hpp>
 #include <cognitive/backend/selection.hpp>
-#include <cognitive/detail/iterate.hpp>
+#include <cognitive/geometry/iterate.hpp>
 #include <cognitive/log/report.hpp>
-#include <cognitive/ops/functors.hpp>
+#include <cognitive/kernel/native/functors.hpp>
 #include <cognitive/ops/inplace.hpp>
 #include <cognitive/ops/power.hpp>
 #include <cognitive/ops/trig.hpp>

@@ -3,7 +3,7 @@
 #include <algorithm>
 
 #include <cognitive/autograd/record.hpp>
-#include <cognitive/detail/iterate.hpp>
+#include <cognitive/geometry/iterate.hpp>
 #include <cognitive/properties/is_contiguous.hpp>
 #include <cognitive/tensor/declaration.hpp>
 

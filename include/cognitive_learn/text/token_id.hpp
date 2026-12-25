@@ -28,7 +28,7 @@
 #include <type_traits>
 #include <vector>
 
-#include <cognitive/detail/iterate.hpp>           // for_each_offset
+#include <cognitive/geometry/iterate.hpp>           // for_each_offset
 #include <cognitive/properties/is_can_cast.hpp>   // can_cast
 #include <cognitive/tensor/core.hpp>              // tensor
 #include <cognitive_learn/module.hpp>

@@ -5,8 +5,8 @@
 #include <vector>
 
 #include <cognitive/autograd/record.hpp>
-#include <cognitive/ops/accumulate.hpp>
-#include <cognitive/shape/views.hpp>
+#include <cognitive/kernel/native/accumulate.hpp>
+#include <cognitive/geometry/views.hpp>
 #include <cognitive/tensor/declaration.hpp>
 
 /**
@@ -14,7 +14,7 @@
  * @brief view, transpose, permute, slice, select, unsqueeze, squeeze, diagonal, expand.
  *
  * Every view is `derive(fn)` where `fn` is a pure `geometry -> geometry`
- * function from shape/views.hpp. `derive` builds the handle, checks that the
+ * function from geometry/views.hpp. `derive` builds the handle, checks that the
  * view stays inside the storage, and (when gradients are needed) records a
  * node whose backward applies the *same* `fn` to a zero tensor and adds the
  * incoming gradient into that view (so slices scatter, broadcasts sum, ...).

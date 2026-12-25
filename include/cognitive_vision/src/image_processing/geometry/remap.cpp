@@ -1,7 +1,7 @@
 #include <algorithm>
 #include <cmath>
 
-#include <cognitive/detail/parallel.hpp>
+#include <cognitive/kernel/native/parallel.hpp>
 #include <cognitive/log/report.hpp>
 #include <cognitive/ops/arithmetic.hpp>
 #include "detail/border_index.hpp"

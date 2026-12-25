@@ -14,9 +14,9 @@
 #include <spdlog/fmt/fmt.h>
 
 #include <cognitive/autograd/requires_grad.hpp>
-#include <cognitive/core/layout.hpp>
-#include <cognitive/core/text.hpp>
-#include <cognitive/detail/iterate.hpp>
+#include <cognitive/geometry/layout.hpp>
+#include <cognitive/geometry/text.hpp>
+#include <cognitive/geometry/iterate.hpp>
 #include <cognitive/io/binary.hpp>
 #include <cognitive/io/codec.hpp>
 #include <cognitive/io/codec_builtin.hpp>

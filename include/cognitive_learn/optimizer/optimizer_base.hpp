@@ -9,6 +9,10 @@
  *     template<typename T>
  *     class sgd : public optimizer_base<sgd<T>, T, sgd_config<T>> { ... };
  *
+ * Gradient clipping: `set_grad_clip_norm` (global L2 norm over all parameters) or `set_grad_clip_value`
+ * (each element to [-limit, limit]) applies inside every `step()`. The stored gradients are not changed, and
+ * the setting is not written to `.copt` files. A derived optimizer calls `prepare_clip()` and `clipped()`.
+ *
  * The base stores non-owning pointers to the parameters. The parameters must outlive the optimizer.
  *
  * Save and load: `opt.save("adam")` writes `adam.copt` and `opt.load("adam")` reads it back into an
@@ -41,8 +45,10 @@
 #include <cognitive/log/report.hpp>           // log::raise
 
 #include <cognitive/autograd/mode.hpp>
-#include <cognitive/core/layout.hpp>
-#include <cognitive/core/text.hpp>
+#include <cognitive/geometry/layout.hpp>
+#include <cognitive/geometry/iterate.hpp>           // for_each_offset
+#include <cognitive/ops/clamp.hpp>              // clamp()
+#include <cognitive/geometry/text.hpp>
 #include <cognitive/io/codec.hpp>
 #include <cognitive/io/load.hpp>
 #include <cognitive/io/save.hpp>
@@ -89,6 +95,16 @@ namespace cognitive::learn::optimizer {
         void zero_grad() {
             for (tensor<T>* p : params_) p->zero_grad();
         }
+
+        /// Scales all gradients together so their global L2 norm is at most `max_norm`.
+        /// Replaces any value clipping. A step whose norm is NaN or Inf is skipped with a warning.
+        void set_grad_clip_norm(T max_norm) { set_clip(clip_mode::norm, max_norm); }
+
+        /// Clamps every gradient element to `[-limit, limit]`. Replaces any norm clipping.
+        void set_grad_clip_value(T limit) { set_clip(clip_mode::value, limit); }
+
+        /// Turns gradient clipping off.
+        void clear_grad_clip() noexcept { clip_mode_ = clip_mode::none; }
 
         /// The hyperparameters this optimizer was built with (or loaded).
         const Config& config() const noexcept { return config_; }
@@ -169,6 +185,39 @@ namespace cognitive::learn::optimizer {
                                                            name, k, shape_text(value.shape()), shape_text(shape)));
         }
 
+        /// Call once at the start of `step()`. False means the step must be skipped.
+        bool prepare_clip() {
+            clip_scale_ = 1.0L;
+            if (clip_mode_ != clip_mode::norm) return true;
+            long double total = 0.0L;
+            for (tensor<T>* p : params_) {
+                if (!p->grad()) continue;
+                const tensor<T> g = *p->grad();
+                if (g.size() == 0) continue;
+                const auto access = g.request_read();
+                const T* data = access.data();
+                cognitive::detail::for_each_offset(g.shape(), [&](std::size_t at) {
+                    const auto x = static_cast<long double>(data[at]);
+                    total += x * x;
+                }, cognitive::detail::operand{&g.stride(), g.offset()});
+            }
+            const long double norm = std::sqrt(total);
+            if (!std::isfinite(norm)) {
+                log::warn<log::code::grad_norm_non_finite>("optimizer::step()");
+                return false;
+            }
+            const auto limit = static_cast<long double>(clip_limit_);
+            if (norm > limit) clip_scale_ = limit / norm;
+            return true;
+        }
+
+        /// The gradient `g` after clipping. `g` itself is left unchanged.
+        tensor<T> clipped(const tensor<T>& g) const {
+            if (clip_mode_ == clip_mode::value) return cognitive::clamp(g, T{0} - clip_limit_, clip_limit_);
+            if (clip_scale_ < 1.0L) return g * static_cast<T>(clip_scale_);
+            return g;
+        }
+
         /// Turns autograd off for its lifetime and restores the previous state.
         class no_grad_guard {
             public:
@@ -186,6 +235,18 @@ namespace cognitive::learn::optimizer {
         std::vector<tensor<T>*> params_;
 
         private:
+        enum class clip_mode { none, norm, value };
+
+        void set_clip(clip_mode mode, T limit) {
+            if (!(limit > T{0}) || !std::isfinite(limit)) log::raise<log::code::grad_clip_invalid>("optimizer", limit);
+            clip_mode_ = mode;
+            clip_limit_ = limit;
+        }
+
+        clip_mode clip_mode_ = clip_mode::none;
+        T clip_limit_ = T{0};
+        long double clip_scale_ = 1.0L;
+
         void write_state(std::ostream& os, std::string_view source) const {
             static_assert(io::serializable<T>, "save needs an element type with an io::codec (see cognitive/io/codec.hpp)");
             const Derived& self = static_cast<const Derived&>(*this);
@@ -195,6 +256,10 @@ namespace cognitive::learn::optimizer {
             info.dtype = std::string(io::codec<T>::name);
             Config copy = config_;
             Derived::visit_config(copy, [&](std::string_view name, T& value) {
+                // An optional one that is off is left out, so such files keep their earlier bytes.
+                if constexpr (requires { Derived::optional_hyperparameter(name); }) {
+                    if (Derived::optional_hyperparameter(name) && value == T{0}) return;
+                }
                 info.hyperparameters.push_back(hyperparameter{std::string(name), static_cast<double>(value)});
             });
             info.parameters = params_.size();
@@ -225,15 +290,23 @@ namespace cognitive::learn::optimizer {
             std::size_t known = 0;
             std::string missing;
             Derived::visit_config(loaded, [&](std::string_view name, T& value) {
-                ++known;
                 for (const hyperparameter& h : info.hyperparameters) {
                     if (h.name != name) continue;
+                    ++known;
                     value = static_cast<T>(h.value);
                     if (!std::isfinite(value)) {
                         log::raise<log::code::io_corrupt>(where, source, fmt::format("the hyperparameter '{}' is not a finite number", name));
                     }
                     return;
                 }
+                // Added after version 1 files were written: a file without it means "off".
+                if constexpr (requires { Derived::optional_hyperparameter(name); }) {
+                    if (Derived::optional_hyperparameter(name)) {
+                        value = T{0};
+                        return;
+                    }
+                }
+                ++known;
                 missing += (missing.empty() ? "" : ", ") + std::string(name);
             });
             if (!missing.empty()) log::raise<log::code::io_mismatch>(where, source, fmt::format("it has no value for {}", missing));

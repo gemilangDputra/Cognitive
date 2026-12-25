@@ -11,8 +11,8 @@
 #include <type_traits>
 #include <vector>
 
-#include <cognitive/core/definition.hpp>
-#include <cognitive/core/text.hpp>
+#include <cognitive/tensor/definition.hpp>
+#include <cognitive/geometry/text.hpp>
 #include <cognitive/io/print_options.hpp>
 #include <cognitive/properties/is_can_cast.hpp>
 

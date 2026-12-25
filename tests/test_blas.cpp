@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <vector>
 
-#include <cognitive/backend/blas.hpp>
+#include <cognitive/kernel/blas/blas.hpp>
 #include <cognitive/cognitive.hpp>
 
 #include "check.hpp"

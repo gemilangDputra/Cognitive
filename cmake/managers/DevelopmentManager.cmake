@@ -1,6 +1,6 @@
 # ==============================================================================
 # @file DevelopmentManager.cmake
-# @brief Tests, examples (core, vision and learn), the playground, warning and sanitizer flags.
+# @brief Tests, examples (core, vision, learn and wave), the playground, warning and sanitizer flags.
 #        Everything here builds on the cognitive target.
 # ==============================================================================
 
@@ -33,8 +33,23 @@ function(cognitive_setup_development)
         cognitive_log(WARNING DEVELOP 011 "option=COGNITIVE_BUILD_LEARN_TESTS")
     endif()
 
+    # Same for wave.
+    set(_wave_tests OFF)
+    set(_wave_examples OFF)
+    if(COGNITIVE_USE_WAVE)
+        set(_wave_tests ${COGNITIVE_BUILD_WAVE_TESTS})
+        set(_wave_examples ${COGNITIVE_BUILD_WAVE_EXAMPLES})
+    else()
+        foreach(_o COGNITIVE_BUILD_WAVE_TESTS COGNITIVE_BUILD_WAVE_EXAMPLES)
+            if(${_o} AND NOT COGNITIVE_IS_TOP_LEVEL)
+                cognitive_log(WARNING DEVELOP 014 "option=${_o}")
+            endif()
+        endforeach()
+    endif()
+
     if(NOT (COGNITIVE_BUILD_TESTS OR COGNITIVE_BUILD_EXAMPLES OR COGNITIVE_BUILD_PLAYGROUND
-            OR _vision_tests OR _vision_examples OR _learn_tests))
+            OR _vision_tests OR _vision_examples OR _learn_tests
+            OR _wave_tests OR _wave_examples))
         return()
     endif()
 
@@ -60,6 +75,14 @@ function(cognitive_setup_development)
     if(_learn_tests)
         cognitive_log(INFO DEVELOP 010)
         add_subdirectory(tests_learn)
+    endif()
+    if(_wave_examples)
+        cognitive_log(INFO DEVELOP 013)
+        add_subdirectory(examples_wave)
+    endif()
+    if(_wave_tests)
+        cognitive_log(INFO DEVELOP 012)
+        add_subdirectory(tests_wave)
     endif()
     if(COGNITIVE_BUILD_PLAYGROUND)
         cognitive_log(INFO DEVELOP 006)

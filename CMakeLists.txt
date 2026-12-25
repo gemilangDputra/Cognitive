@@ -73,7 +73,8 @@ cognitive_setup_target()
 # Optional modules and developer tooling (both build on the target above)
 # ---------------------------------------------------------------------------
 
-if(COGNITIVE_BUILD_TESTS OR COGNITIVE_BUILD_VISION_TESTS OR COGNITIVE_BUILD_LEARN_TESTS)
+if(COGNITIVE_BUILD_TESTS OR COGNITIVE_BUILD_VISION_TESTS OR COGNITIVE_BUILD_LEARN_TESTS
+        OR COGNITIVE_BUILD_WAVE_TESTS)
     enable_testing()   # directory-level command: it has no effect when called from a function
 endif()
 

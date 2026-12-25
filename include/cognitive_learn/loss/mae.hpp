@@ -15,7 +15,7 @@
  * autograd records it without a dedicated backward function.
  */
 
-#include <cognitive/core/text.hpp>          // shape_text
+#include <cognitive/geometry/text.hpp>          // shape_text
 #include <cognitive/log/report.hpp>         // log::raise
 #include <cognitive/ops/reduce.hpp>         // sum(), mean()
 #include <cognitive/ops/unary_math.hpp>     // abs()

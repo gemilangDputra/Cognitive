@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-#include <cognitive/core/definition.hpp>
+#include <cognitive/tensor/definition.hpp>
 #include <cognitive/log/report.hpp>
 #include <cognitive/memory/storage.hpp>
 
@@ -40,7 +40,22 @@ namespace cognitive::autograd {
     template<typename T>
     class node {
     public:
-        virtual ~node() = default;
+        node() = default;
+        node(const node&) = delete;
+        node& operator=(const node&) = delete;
+
+        /// Tears the graph down with an explicit stack: letting `next` destroy itself
+        /// recurses once per operation and overflows the call stack on long chains.
+        virtual ~node() {
+            std::vector<std::shared_ptr<node>> doomed = std::move(next);
+            while (!doomed.empty()) {
+                const std::shared_ptr<node> n = std::move(doomed.back());
+                doomed.pop_back();
+                if (!n || n.use_count() != 1) continue;   // still used elsewhere
+                for (auto& child : n->next) doomed.push_back(std::move(child));
+                n->next.clear();
+            }
+        }
 
         /// Maps the gradient of this node's output to one gradient per input.
         virtual grad_list<T> apply(const tensor<T>& grad_output) = 0;

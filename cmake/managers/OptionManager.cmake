@@ -27,6 +27,10 @@ function(cognitive_initialize_options)
     # when COGNITIVE_USE_LEARN is ON.
     option(COGNITIVE_BUILD_LEARN_TESTS "Build the learn test suite (needs COGNITIVE_USE_LEARN)" ${COGNITIVE_IS_TOP_LEVEL})
 
+    # Wave: its own tests (tests_wave/) and examples (examples_wave/), only when COGNITIVE_USE_WAVE is ON.
+    option(COGNITIVE_BUILD_WAVE_TESTS    "Build the wave test suite (needs COGNITIVE_USE_WAVE)" ${COGNITIVE_IS_TOP_LEVEL})
+    option(COGNITIVE_BUILD_WAVE_EXAMPLES "Build the wave examples (needs COGNITIVE_USE_WAVE)"   ${COGNITIVE_IS_TOP_LEVEL})
+
     set(COGNITIVE_SANITIZER "" CACHE STRING
         "Sanitizers for tests/examples, comma-separated: address | thread | undefined (empty = none). Example: address,undefined")
     set_property(CACHE COGNITIVE_SANITIZER PROPERTY STRINGS "" address thread undefined)

@@ -21,13 +21,13 @@
 
 #include <stdexcept>
 
-#include <cognitive/core/text.hpp>          // shape_text
+#include <cognitive/geometry/text.hpp>          // shape_text
 #include <cognitive/log/report.hpp>         // log::raise
 #include <cognitive/ops/clamp.hpp>          // clamp()
 #include <cognitive/ops/extrema.hpp>        // max(dim, keepdim)
 #include <cognitive/ops/reduce.hpp>         // sum(dim, keepdim), mean(), sum()
 #include <cognitive/ops/unary_math.hpp>     // exp(), log()
-#include <cognitive/shape/validate.hpp>     // shape::normalize_dim
+#include <cognitive/geometry/validate.hpp>     // shape::normalize_dim
 #include <cognitive/tensor/core.hpp>        // tensor, operator -, *
 #include <cstddef>
 #include <cognitive_learn/loss/reduction.hpp>

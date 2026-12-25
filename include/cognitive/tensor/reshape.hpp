@@ -2,7 +2,7 @@
 
 #include <vector>
 
-#include <cognitive/shape/reshape.hpp>
+#include <cognitive/geometry/reshape.hpp>
 #include <cognitive/tensor/declaration.hpp>
 #include <cognitive/tensor/views.hpp>
 

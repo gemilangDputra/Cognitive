@@ -14,7 +14,7 @@
  * backward function.
  */
 
-#include <cognitive/core/text.hpp>          // shape_text
+#include <cognitive/geometry/text.hpp>          // shape_text
 #include <cognitive/log/report.hpp>         // log::raise
 #include <cognitive/ops/reduce.hpp>         // sum(), mean()
 #include <cognitive/tensor/core.hpp>        // tensor, operator -, *

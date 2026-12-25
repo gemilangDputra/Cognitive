@@ -204,11 +204,50 @@ static void grad_mode() {
     CHECK(other_thread_enabled);
 }
 
+namespace {
+    /// A node whose backward hands a gradient to none, or all, of its inputs.
+    struct probe_node final : ag::node<double> {
+        bool passes;
+        explicit probe_node(bool p) : passes(p) {}
+        ag::grad_list<double> apply(const tensor<double>& g) override {
+            ag::grad_list<double> r(next.size());
+            if (passes) for (auto& slot : r) slot = g;
+            return r;
+        }
+        std::string_view name() const noexcept override { return "Probe"; }
+    };
+}
+
+static void skipped_node_keeps_shared_gradient() {
+    // root -> {silent -> middle -> leaf, leaf}; `middle` gets no gradient, `leaf` still must.
+    auto leaf = std::make_shared<ag::accumulate_node<double>>();
+    auto middle = std::make_shared<probe_node>(true);
+    auto silent = std::make_shared<probe_node>(false);
+    auto root = std::make_shared<probe_node>(true);
+    middle->next = {leaf};
+    silent->next = {middle};
+    root->next = {leaf, silent};
+    ag::run_backward<double>(root, tensor<double>({1.0}), false);
+    CHECK(leaf->grad().has_value());
+    if (leaf->grad()) CHECK_EQ(leaf->grad()->at({0}), 1.0);
+}
+
+static void long_graph_is_destroyed_without_recursion() {
+    tensor<double> x({1.0}, ag::requires_grad);
+    {
+        tensor<double> y = x;
+        for (int i = 0; i < 200000; ++i) y = y + x;
+    }                                                                     // used to overflow the stack
+    CHECK(x.requires_grad());
+}
+
 int main() {
     elementwise();
     matmuls();
     views();
     api();
     grad_mode();
+    skipped_node_keeps_shared_gradient();
+    long_graph_is_destroyed_without_recursion();
     return test::exit_code();
 }

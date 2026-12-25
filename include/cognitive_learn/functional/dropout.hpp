@@ -21,7 +21,7 @@
 #include <random>
 #include <vector>
 
-#include <cognitive/detail/random.hpp>
+#include <cognitive/tensor/random.hpp>
 #include <cognitive/log/report.hpp>
 #include <cognitive/properties/is_can_math.hpp>
 #include <cognitive/tensor/core.hpp>

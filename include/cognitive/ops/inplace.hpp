@@ -1,16 +1,16 @@
 #pragma once
 
 #include <cognitive/autograd/mode.hpp>
-#include <cognitive/backend/blas.hpp>
-#include <cognitive/backend/eigen.hpp>
-#include <cognitive/backend/onednn.hpp>
+#include <cognitive/kernel/blas/blas.hpp>
+#include <cognitive/kernel/eigen/eigen.hpp>
+#include <cognitive/kernel/onednn/onednn.hpp>
 #include <cognitive/backend/selection.hpp>
-#include <cognitive/detail/iterate.hpp>
+#include <cognitive/geometry/iterate.hpp>
 #include <cognitive/log/report.hpp>
-#include <cognitive/ops/elementwise.hpp>
-#include <cognitive/ops/functors.hpp>
+#include <cognitive/kernel/native/elementwise.hpp>
+#include <cognitive/kernel/native/functors.hpp>
 #include <cognitive/properties/is_contiguous.hpp>
-#include <cognitive/shape/broadcast.hpp>
+#include <cognitive/geometry/broadcast.hpp>
 #include <cognitive/tensor/core.hpp>
 
 /**
@@ -23,7 +23,7 @@
  * requires grad is allowed but reported as a warning: the autograd graph
  * is not aware of the change.
  *
- * Integer elements are checked (ops/checked.hpp): signed overflow and division by zero throw, and nothing is
+ * Integer elements are checked (kernel/native/checked.hpp): signed overflow and division by zero throw, and nothing is
  * written when they do.
  *
  * Backends (when the target is one packed run and the operands allow it):

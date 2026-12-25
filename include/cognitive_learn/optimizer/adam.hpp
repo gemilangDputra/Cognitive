@@ -130,6 +130,8 @@ namespace cognitive::learn::optimizer {
         void step() {
             typename base::no_grad_guard guard;
 
+            if (!this->prepare_clip()) return;
+
             const T lr = this->config_.learning_rate;
             const T b1 = this->config_.beta1;
             const T b2 = this->config_.beta2;
@@ -139,7 +141,7 @@ namespace cognitive::learn::optimizer {
             for (std::size_t k = 0; k < this->params_.size(); ++k) {
                 tensor<T>& p = *this->params_[k];
                 if (!p.grad()) continue;
-                const tensor<T> g = *p.grad();
+                const tensor<T> g = this->clipped(*p.grad());
                 state& s = state_[k];
 
                 // AdamW: decay before the step, so it uses the old p

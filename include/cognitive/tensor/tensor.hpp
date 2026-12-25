@@ -22,9 +22,12 @@
 #include <cognitive/ops/extrema.hpp>
 #include <cognitive/ops/arg_extrema.hpp>
 #include <cognitive/ops/linalg.hpp>
+#include <cognitive/ops/factorizations.hpp>
+#include <cognitive/ops/eigenvalues.hpp>
+#include <cognitive/ops/matrix_properties.hpp>
+#include <cognitive/ops/lstsq.hpp>
 #include <cognitive/ops/norm.hpp>
 #include <cognitive/ops/matmul.hpp>
-#include <cognitive/ops/conv.hpp>
 #include <cognitive/ops/dot.hpp>
 #include <cognitive/ops/unary_math.hpp>
 #include <cognitive/ops/pairwise.hpp>

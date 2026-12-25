@@ -11,10 +11,11 @@
 #include <vector>
 
 #include <cognitive/autograd/record.hpp>
-#include <cognitive/core/text.hpp>
+#include <cognitive/geometry/text.hpp>
 #include <cognitive/log/report.hpp>
-#include <cognitive/shape/validate.hpp>
+#include <cognitive/geometry/validate.hpp>
 #include <cognitive/tensor/declaration.hpp>
+#include <cognitive/tensor/access.hpp>
 #include <cognitive/tensor/constructors.hpp>
 #include <cognitive/tensor/factories.hpp>
 #include <cognitive/tensor/views.hpp>

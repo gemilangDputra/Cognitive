@@ -16,7 +16,7 @@
 
 #include <spdlog/fmt/fmt.h>
 
-#include <cognitive/core/definition.hpp>
+#include <cognitive/tensor/definition.hpp>
 #include <cognitive/io/binary.hpp>
 #include <cognitive/log/report.hpp>
 

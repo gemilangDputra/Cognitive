@@ -4,10 +4,10 @@
 #include <array>
 
 #include <cognitive/autograd/mode.hpp>
-#include <cognitive/detail/iterate.hpp>
+#include <cognitive/geometry/iterate.hpp>
 #include <cognitive/properties/is_contiguous.hpp>
-#include <cognitive/shape/validate.hpp>
-#include <cognitive/shape/views.hpp>
+#include <cognitive/geometry/validate.hpp>
+#include <cognitive/geometry/views.hpp>
 #include <cognitive/tensor/declaration.hpp>
 
 /**

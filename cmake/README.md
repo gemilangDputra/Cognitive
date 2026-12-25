@@ -12,7 +12,7 @@ cmake/
                   Summary
   dependencies/   Spdlog, Threads, FFmpeg, StbImage     libraries, one file each (core ones and module ones)
   backends/       BLAS, LAPACK, Eigen, OneDNN           optional accelerators, one file each
-  modules/        Vision                                optional modules, one file each
+  modules/        Vision, Learn, Wave                   optional modules, one file each
   templates/      *.hpp.in                              generated headers
 ```
 
@@ -114,9 +114,10 @@ detect git and package manager
 | `COGNITIVE_<NAME>_ROOT` | use the user's own copy: nothing else is searched or installed |
 | `COGNITIVE_DEPENDENCY_DIR` | where installs and builds go (default `libraries/`) |
 | `COGNITIVE_VISION_DEPENDENCY_DIR` | the same, for the vision module only |
+| `COGNITIVE_WAVE_DEPENDENCY_DIR` | the same, for the wave module only |
 | `COGNITIVE_PACKAGE_MANAGER` | `auto` (pacman, pkg, apk, apt, dnf, brew in that order), `none`, or one name |
 
-- Required today: spdlog, Threads; ffmpeg only when `COGNITIVE_USE_VISION` is ON. stb_image is required by the vision module and created automatically in `<dependency dir>`.
+- Required today: spdlog, Threads; ffmpeg only when `COGNITIVE_USE_VISION` is ON. sndfile is required only when `COGNITIVE_USE_WAVE` is ON. stb_image is required by the vision module and created automatically in `<dependency dir>`.
 - Package managers never install system wide and never use root: the packages are only downloaded and unpacked into `<dependency dir>/<manager>-root` (pacman, apt, apk, dnf; `pkg` on Termux uses the apt way). A manager that cannot do this (brew, `pkg` on FreeBSD) is skipped with a warning and the build goes on to git. A copy already on the system is still used when found (step 'search the system').
 - Large libraries (ffmpeg, BLAS, LAPACK, oneDNN) can be built from git too, but a warning says it can take a long time. OpenBLAS (BLAS and LAPACK share one build) and ffmpeg are built into `<dependency dir>/install`.
 - Logs of every download, configure, build and install step are in `<dependency dir>/logs/`.

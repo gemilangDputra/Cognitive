@@ -12,7 +12,7 @@
 
 #include <cognitive/autograd/mode.hpp>
 #include <cognitive/autograd/node.hpp>
-#include <cognitive/core/definition.hpp>
+#include <cognitive/tensor/definition.hpp>
 #include <cognitive/properties/is_number_like.hpp>
 
 namespace cognitive::autograd {

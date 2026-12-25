@@ -242,6 +242,15 @@ cmake --build build
 
 Video reading and writing (`save_video`, `load_video`, `video_writer`) needs FFmpeg with the codecs you plan to use. `mpeg4` and `mjpeg` are usually built in; `libx264` and `libx265` depend on how FFmpeg was compiled. See [cognitive_vision](include/cognitive_vision/README.md).
 
+### Build with Wave (Signals and Audio)
+
+```bash
+cmake -S . -B build -DCOGNITIVE_USE_WAVE=ON
+cmake --build build
+```
+
+Needs libsndfile (`-DCOGNITIVE_TRY_INSTALL_SNDFILE=ON` installs it). See [cognitive_wave](include/cognitive_wave/README.md).
+
 ### CMake Options
 
 | Option | Default | Meaning |
@@ -251,7 +260,8 @@ Video reading and writing (`save_video`, `load_video`, `video_writer`) needs FFm
 | `COGNITIVE_USE_ONEDNN` | `OFF` | Enable the oneDNN backend |
 | `COGNITIVE_USE_EIGEN` | `OFF` | Enable Eigen integration |
 | `COGNITIVE_USE_VISION` | `OFF` | Build [`cognitive_vision`](include/cognitive_vision/README.md) (images and video); headers are `<cognitive_vision/cognitive_vision.hpp>` |
-| `COGNITIVE_TRY_INSTALL_<NAME>` / `_ALL` | `OFF` | Install a missing dependency (`SPDLOG`, `EIGEN`, `BLAS`, `LAPACK`, `ONEDNN`, `FFMPEG`, `STB_IMAGE`) with the package manager, into `libraries/` only (never system wide) |
+| `COGNITIVE_USE_WAVE` | `OFF` | Build [`cognitive_wave`](include/cognitive_wave/README.md) (signals and audio files); needs libsndfile |
+| `COGNITIVE_TRY_INSTALL_<NAME>` / `_ALL` | `OFF` | Install a missing dependency (`SPDLOG`, `EIGEN`, `BLAS`, `LAPACK`, `ONEDNN`, `FFMPEG`, `STB_IMAGE`, `SNDFILE`) with the package manager, into `libraries/` only (never system wide) |
 | `COGNITIVE_FORCE_INSTALL_<NAME>` / `_ALL` | `OFF` (`ON` for stb_image) | Clone and build a missing dependency from source; large libraries (BLAS, LAPACK, oneDNN, ffmpeg) work too but warn first because it can take long |
 | `COGNITIVE_<NAME>_ROOT` | none | Use your own copy of a dependency; nothing is searched or installed for it |
 | `COGNITIVE_DEPENDENCY_DIR` | `libraries/` | Where installed or built dependencies go |
@@ -261,6 +271,7 @@ Video reading and writing (`save_video`, `load_video`, `video_writer`) needs FFm
 | `COGNITIVE_BUILD_VISION_TESTS` | `ON` top-level | Build the vision tests (`tests_vision/`, separate from `tests/`); only when `COGNITIVE_USE_VISION` is ON |
 | `COGNITIVE_BUILD_VISION_EXAMPLES` | `ON` top-level | Build the vision examples (`examples_vision/`, separate from `examples/`); only when `COGNITIVE_USE_VISION` is ON |
 | `COGNITIVE_BUILD_LEARN_TESTS` | `ON` top-level | Build the learn tests (`tests_learn/`, separate from `tests/`); only when `COGNITIVE_USE_LEARN` is ON |
+| `COGNITIVE_BUILD_WAVE_TESTS` / `_EXAMPLES` | `ON` top-level | Build `tests_wave/` / `examples_wave/`; only when `COGNITIVE_USE_WAVE` is ON |
 | `COGNITIVE_SANITIZER` | none | Enable the `address`, `undefined`, or `thread` sanitizer |
 | `COGNITIVE_VERBOSE` | `ON` top-level | Print informational configure messages |
 
@@ -408,7 +419,7 @@ The automatic selection order for `matmul` is:
 
 ### Convolution
 
-`conv1d`, `conv2d` and `conv3d` are core operations with stride, zero padding, dilation, groups, an optional bias, and autograd for the input, the weight and the bias. Like the deep-learning libraries, "convolution" is cross-correlation: the kernel is not flipped.
+`conv1d`, `conv2d` and `conv3d` belong to the `cognitive_learn` module (`#include <cognitive_learn/functional/convolution.hpp>`, `-DCOGNITIVE_USE_LEARN=ON`). They are operations with stride, zero padding, dilation, groups, an optional bias, and autograd for the input, the weight and the bias. Like the deep-learning libraries, "convolution" is cross-correlation: the kernel is not flipped.
 
 ```cpp
 #include <cognitive/cognitive.hpp>
@@ -471,39 +482,23 @@ Cognitive uses a modular internal header structure. Each file is designed to hav
 ```text
 include/cognitive/
   cognitive.hpp         umbrella (convenience; no library header needs it)
-  tensor/core.hpp       the tensor without mathematics; each ops/*.hpp builds on it and works alone
-  config.hpp            compile-time configuration
+  ops/                  public operations, per group (#include <cognitive/ops/trig.hpp>)
+  backend/              backend tags, selection and dispatch
+  kernel/
+    impl/               backend-independent implementation behind ops/: validation, autograd recording
+    native/             built-in loops, any element type
+    blas/ lapack/ eigen/ onednn/     accelerator kernels
+  geometry/             shape, stride, layout, slice, broadcasting, views, iteration
+  tensor/               the tensor: declaration, construction, access, random engine, scalar conversion
+  autograd/  memory/  io/  log/  properties/
 
-  core/                 shape_t, geometry, layout, slice, shape_text
-
-  log/                  severity, codes, logger, report
-
-  shape/                pure geometry functions:
-                        validate, broadcast, views, reshape
-
-  memory/               allocator, aligned_deleter, storage
-
-  autograd/             mode, node, record, engine, requires_grad
-
-  tensor/               tensor declaration and implementation:
-                        constructors, factories, access, views,
-                        reshape, copy, autograd_api, indexing
-
-  ops/                  elementwise, dispatch, functors, reductions,
-                        arithmetic, inplace, compare, logical,
-                        extrema, clamp, unary_math, dot, matmul,
-                        functional, paired_read
-
-  backend/              tags, selection, dispatch, blas, onednn, eigen,
-                        lapack, eigen_linalg, algorithms
-
-  detail/               iterate, nested_list, random, parallel
-
-  properties/           duck-typing concepts and type capabilities
-
-  io/                   print_option, formatting, operator<<;
-                        save and load: binary, codec, codec_builtin, cten, save, load
+include/cognitive_learn/
+  functional/           public operations; *_plan.hpp holds options and shape rules
+  kernel/{impl,native,blas,onednn,dispatch}/
+  activation/  nn/  loss/  optimizer/  text/
 ```
+
+`ops/arithmetic.hpp`, `functional/rnn.hpp`, `functional/transformer.hpp` and a few other headers still hold their implementation.
 
 ### Architecture Principles
 
@@ -705,3 +700,26 @@ Views share the underlying storage.
 - `slice(dim, start, end)` uses strict `[start, end)` bounds. Out-of-range indices are errors.
 - The `slice` range overload follows NumPy-style rules: bounds are clamped and negative indices are interpreted from the end.
 - Slice steps must be greater than or equal
+## Linear Algebra
+
+All operations work on the last two dimensions; leading dimensions are a batch. Each is a free function and a member (`cognitive::qr(a)`, `a.qr()`).
+
+| Call | Result | Gradient |
+| --- | --- | --- |
+| `solve(a, b)`, `inv(a)`, `det(a)` | tensor | yes |
+| `svd(a)` | `{u, s, vh}` | no |
+| `cholesky(a)` | `l`, with `a = l l^T` | yes |
+| `qr(a)` | `{q, r}`, reduced | no |
+| `lu(a)` | `{p, l, u}`, with `a = p l u` | no |
+| `eigvals(a)`, `eig(a)` | complex `values`, `{values, vectors}` | no |
+| `eigvalsh(a)` | ascending real values of a symmetric `a` | yes |
+| `eigh(a)` | `{values, vectors}` of a symmetric `a` | no |
+| `schur(a)` | `{t, z}`, with `a = z t z^T` (real Schur form) | no |
+| `trace(a)` | sum of the main diagonal | yes |
+| `rank(a)`, `rank(a, tolerance)` | `tensor<std::int64_t>` | no |
+| `cond(a)` | 2-norm condition number | no |
+| `lstsq(a, b)`, `lstsq(a, b, rcond)` | `{solution, residuals, rank, singular_values}` | `solution`, for full-rank `a` |
+
+Backends: `native`, `eigen` and `lapack` (`cognitive::qr<cognitive::backend::lapack>(a)`; the default is automatic; members always use automatic). `trace` is native only; `rank`, `cond` and `lstsq` follow `svd`.
+
+Value safety: NaN or Inf in an input is an error. `cholesky`, `eigh` and `eigvalsh` refuse a non-symmetric matrix. `cond` of a matrix whose smallest singular value is exactly 0 returns infinity. `eig` and `eigvals` need a floating-point element type, because the result is `std::complex<T>`.

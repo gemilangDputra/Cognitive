@@ -205,4 +205,7 @@ set(COGNITIVE_LOG_CODES
     "DEVELOP|009|WARNING"          # Vision tests/examples requested but vision is off
     "DEVELOP|010|INFO"             # Learn tests enabled
     "DEVELOP|011|WARNING"          # Learn tests requested but learn is off
+    "DEVELOP|012|INFO"             # Wave tests enabled
+    "DEVELOP|013|INFO"             # Wave examples enabled
+    "DEVELOP|014|WARNING"          # Wave tests/examples requested but wave is off
 )

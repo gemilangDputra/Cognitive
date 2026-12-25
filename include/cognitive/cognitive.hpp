@@ -9,12 +9,12 @@
 #include <cognitive/config.hpp>
 
 // core vocabulary
-#include <cognitive/core/layout.hpp>
-#include <cognitive/core/slice.hpp>
+#include <cognitive/geometry/layout.hpp>
+#include <cognitive/geometry/slice.hpp>
 
 // reports (errors, warnings, info) and random
 #include <cognitive/log/report.hpp>
-#include <cognitive/detail/random.hpp>
+#include <cognitive/tensor/random.hpp>
 
 // autograd control
 #include <cognitive/autograd/mode.hpp>

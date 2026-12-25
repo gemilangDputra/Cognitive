@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <limits>
 
-#include <cognitive/core/layout.hpp>
+#include <cognitive/geometry/layout.hpp>
 #include <cognitive/properties/is_like_tensor.hpp>
 
 namespace cognitive::properties {

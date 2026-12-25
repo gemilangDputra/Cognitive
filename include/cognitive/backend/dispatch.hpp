@@ -4,14 +4,14 @@
 #include <string>
 #include <string_view>
 
-#include <cognitive/backend/blas.hpp>
-#include <cognitive/backend/eigen.hpp>
-#include <cognitive/backend/onednn.hpp>
+#include <cognitive/kernel/blas/blas.hpp>
+#include <cognitive/kernel/eigen/eigen.hpp>
+#include <cognitive/kernel/onednn/onednn.hpp>
 #include <cognitive/backend/selection.hpp>
 #include <cognitive/backend/tags.hpp>
 #include <cognitive/log/report.hpp>
-#include <cognitive/ops/matmul_native.hpp>
-#include <cognitive/ops/matmul_plan.hpp>
+#include <cognitive/kernel/native/matmul_native.hpp>
+#include <cognitive/geometry/matmul_plan.hpp>
 
 /**
  * @file dispatch.hpp

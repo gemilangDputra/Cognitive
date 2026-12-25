@@ -12,7 +12,7 @@
  *
  * The weight has shape {out_channels, in_channels / groups, kernel...} and the bias {out_channels}: exactly
  * what `cognitive::conv2d` / `conv3d` take, so a layer is a thin owner of the two parameters around the
- * function `functional::conv2d` (functional/conv.hpp), which calls that op (ops/conv.hpp). The op picks oneDNN,
+ * function `functional::conv2d` (functional/conv.hpp), which calls that op (functional/convolution.hpp). The op picks oneDNN,
  * BLAS or the native kernel, and its autograd trains the layer.
  *
  * Backend selector: the second template argument names the backend, the same selectors as
@@ -42,7 +42,7 @@
 
 #include <cognitive/backend/tags.hpp>
 #include <cognitive/log/report.hpp>
-#include <cognitive/ops/conv.hpp>
+#include <cognitive_learn/functional/convolution.hpp>
 #include <cognitive_learn/functional/conv.hpp>
 #include <cognitive_learn/nn/module.hpp>
 

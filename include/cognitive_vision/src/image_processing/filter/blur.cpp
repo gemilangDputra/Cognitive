@@ -2,7 +2,7 @@
 #include <cmath>
 #include <vector>
 
-#include <cognitive/detail/parallel.hpp>
+#include <cognitive/kernel/native/parallel.hpp>
 #include <cognitive/log/report.hpp>
 #include <cognitive/ops/extrema.hpp>
 #include <cognitive/ops/inplace.hpp>

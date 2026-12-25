@@ -9,7 +9,7 @@
 #include <cognitive/io/format.hpp>
 #include <cognitive/io/print_options.hpp>
 #include <cognitive/properties/is_contiguous.hpp>
-#include <cognitive/core/layout.hpp>
+#include <cognitive/geometry/layout.hpp>
 
 /**
  * @file print.hpp

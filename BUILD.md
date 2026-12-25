@@ -69,7 +69,7 @@ Supported names for `--dependency-root`: `spdlog`, `stb_image`, `eigen`, `blas`,
 
 | Option | Meaning |
 | --- | --- |
-| `--use-dependency <list>` | Enable accelerators or modules. Supported: `blas`, `lapack`, `eigen`, `onednn`, `vision`. `lapack` implies `blas`. `vision` builds `cognitive_vision` (images and video). |
+| `--use-dependency <list>` | Enable accelerators or modules. Supported: `blas`, `lapack`, `eigen`, `onednn`, `vision`, `wave`. `lapack` implies `blas`. `vision` builds `cognitive_vision` (images and video), `wave` builds `cognitive_wave` (signals and audio; needs libsndfile). |
 
 ### Sanitizers
 
@@ -112,6 +112,9 @@ An option that needs a value stops the script if the value is missing, and an un
 
 # Vision module with FFmpeg installed into libraries/
 ./build.sh --use-dependency vision --try-install ffmpeg,stb_image
+
+# Wave module, installing libsndfile when it is missing
+./build.sh --use-dependency wave --try-install sndfile
 
 # Vision module with your own FFmpeg
 ./build.sh --use-dependency vision --dependency-root ffmpeg=/opt/ffmpeg

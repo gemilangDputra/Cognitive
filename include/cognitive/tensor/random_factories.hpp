@@ -3,7 +3,7 @@
 #include <mutex>
 #include <random>
 
-#include <cognitive/detail/random.hpp>
+#include <cognitive/tensor/random.hpp>
 #include <cognitive/tensor/declaration.hpp>
 
 /**

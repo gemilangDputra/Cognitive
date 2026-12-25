@@ -151,7 +151,7 @@ The class is the index of the largest output, counted from 0. `x = 1.5` is close
 
 **Autograd.** Layers only describe the forward computation. `loss.backward()` fills in the gradients of every parameter with `requires_grad`, and the optimiser's `step()` uses them. See the [core autograd section](../../README.md#autograd).
 
-**Errors.** Problems are reported through the core log system with a stable code (1001–1040 for this module; the convolution layers also report the core codes 420–426). A message has the form `Cognitive Error in <place>() due to ...`.
+**Errors.** Problems are reported through the core log system with a stable code (1001–1055 for this module; the convolution layers also report the core codes 420–426). A message has the form `Cognitive Error in <place>() due to ...`.
 
 ## Layers and containers
 
@@ -169,6 +169,10 @@ The class is the index of the largest output, counted from 0. `x = 1.5` is close
 | `nn::conv2d<T>(in, out, kernel, stride = 1, padding = 0, dilation = 1, groups = 1)` | `{C, H, W}` or `{N, C, H, W}` | See [conv2d and conv3d](#conv2d-and-conv3d) |
 | `nn::conv3d<T>(...)` | `{C, D, H, W}` or `{N, C, D, H, W}` | Same arguments as `conv2d` |
 | `nn::sequential<T, Layers...>` | — | Runs layers in order. `T` is taken from the first layer. Every layer must use the same `T` |
+| `nn::residual<T, ...>` | — | `shortcut(x) + body(x)`. See [Residual](#residual) |
+| `nn::rnn<T, B>`, `nn::lstm<T, B>`, `nn::gru<T, B>` | `{N, L, in}` → `{N, L, dirs·hidden}` | See [Recurrent layers](#recurrent-layers) |
+| `nn::transformer_encoder(_layer)<T, B>` | `{N, L, E}` | See [Transformer](#transformer) |
+| `nn::transformer_decoder(_layer)<T, B>` | `{N, L, E}`, memory `{N, S, E}` | Two inputs, so not usable in `sequential` |
 
 `sequential` exposes `forward`, `num_parameters()`, `layer<I>()`, `parameters()`, `train()` and `eval()`.
 
@@ -261,6 +265,115 @@ Plain functions, in `cognitive_learn/activation/`:
 
 The layers in the table above are these functions wrapped as modules.
 
+## Pooling, attention and positions
+
+Each has a `functional::` form and an `nn::` layer. Attention and position layers are batch first, `{N, length, width}`.
+
+| Name | Notes |
+|---|---|
+| `max_pool1d/2d/3d`, `avg_pool1d/2d/3d` | kernel, stride (0 = kernel), padding, `ceil_mode`, `dilation` (max only); backends `native`, `onednn` |
+| `global_avg_pool` | `{N, C, spatial...}` to `{N, C}` |
+| `scaled_dot_product_attention` | causal, additive mask, dropout; backend selector |
+| `self_attention`, `cross_attention` | the functions have no projections, the layers do |
+| `multi_head_attention` | optional rotary embedding |
+| `positional_encoding`, `rotary_embedding` | sinusoidal (added) and RoPE (rotated) |
+
+## Transposed and pointwise convolution
+
+| Name | Weight |
+|---|---|
+| `transposed_conv1d/2d/3d` | `{C_in, C_out / groups, kernel...}` |
+| `pointwise_conv1d/2d/3d` | `{C_out, C_in}` |
+
+## Residual
+
+```cpp
+#include <cognitive_learn/nn/containers/residual.hpp>
+
+nn::residual block{nn::linear<float>(16, 16), nn::relu<float>{}};               // x + body(x)
+nn::residual down{nn::shortcut{nn::linear<float>(16, 32)},                      // shortcut(x) + body(x)
+                  nn::linear<float>(16, 32), nn::relu<float>{}};
+```
+
+The body runs like `nn::sequential`. Both branches must give the same shape: there is no broadcasting (error 1052).
+`train()` / `eval()` reach both. It nests inside `sequential` and other containers. Parameters are listed body first,
+then the shortcut.
+
+## Recurrent layers
+
+```cpp
+nn::lstm<float> l(16, 32, {.num_layers = 2, .bidirectional = true, .dropout = 0.1});
+auto y = l(x);                                   // {N, L, 16} -> {N, L, 64}
+auto s = l.run(x);                               // s.output, s.hidden, s.cell
+auto t = l.run(x, s.hidden, s.cell);             // from a given state
+
+std::vector<F::rnn_weights<float>> w{{w_ih, w_hh, b_ih, b_hh}};     // one entry per layer and direction
+auto r = F::gru(x, w);                           // r.output, r.hidden; F::gru(x, h0, w)
+auto q = F::rnn<backend::onednn>(x, w, {.nonlinearity = F::nonlinearity::relu});
+```
+
+| | |
+|---|---|
+| Input | `{N, L, input}` (`batch_first`, the default), `{L, N, input}` with `batch_first = false`, or `{L, input}` |
+| States | `{layers·directions, N, hidden}`, zero when omitted |
+| Weights | `weight_ih {gates·hidden, input}`, `weight_hh {gates·hidden, hidden}`, optional biases `{gates·hidden}`; gates: rnn 1, lstm 4 (i, f, g, o), gru 3 (r, z, n). The same layout and equations as PyTorch |
+| Initialisation (layers) | uniform in `±1/sqrt(hidden)` |
+| Dropout | on the output of every layer but the last, in training mode |
+
+**Backend dispatch.** The template argument selects the kernel, as for convolution:
+
+| Selector | Runs on |
+|---|---|
+| `backend::automatic` (default) | oneDNN for `float` when compiled in, enabled and the layer has at least `backend::onednn_min_rnn_work` multiply-adds, else native |
+| `backend::native` | the built-in kernels (`float`, `double`, `long double`) |
+| `backend::onednn` | oneDNN, strict (`float`) |
+| `blas`, `eigen`, `lapack` | an error: they have no recurrent kernel |
+
+The backward pass runs on the kernel that ran the forward pass. When oneDNN has no gradient for the sizes, the native
+kernel computes it and an info message says so. Gradients of recurrent layers are not differentiable themselves.
+
+The core op behind them, one layer in one direction, is `cognitive::rnn_layer` (`cognitive_learn/functional/rnn_layer.hpp`).
+
+## Transformer
+
+```cpp
+nn::transformer_encoder<float> enc(6, 64, 256, {.num_heads = 8});        // layers, width, feed-forward width
+nn::transformer_decoder<float> dec(6, 64, 256, {{.num_heads = 8}});
+auto memory = enc(src);                          // {N, S, 64}
+auto out = dec(target, memory);                  // {N, L, 64}
+
+auto y = F::transformer_encoder_layer(x, weights, {.num_heads = 8});     // weights owned by the caller
+auto z = F::transformer_decoder(target, memory, layer_weights, {{.num_heads = 8}});
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `num_heads` | 1 | must divide the width |
+| `dropout` | 0 | on attention weights and every sub-layer output |
+| `norm_first` | false | pre-norm; the stacks then add a final layer norm |
+| `activation` | relu | or `gelu`, in the feed-forward block |
+| `rotary` | false | RoPE in the self-attention |
+| `causal` | false | causal encoder self-attention |
+| `causal_target` | true | causal decoder self-attention |
+
+The decoder options derive from the encoder ones, hence the extra braces: `{{.num_heads = 8}, false}` also turns
+`causal_target` off. Masks are added to the attention scores (0 keeps, `-inf` removes). The backend argument is the
+one of attention.
+
+## Unfold and fold
+
+Functional only.
+
+```cpp
+auto c = F::unfold(x, 3, /*stride=*/2, /*padding=*/1);        // {N, C, H, W} -> {N, C·9, L}
+auto y = F::fold(c, {H, W}, 3, 2, 1);                         // {N, C·9, L} -> {N, C, H, W}, overlaps added
+auto d = F::unfold(x, {.kernel = {2, 3}, .dilation = {1, 2}});
+auto e = F::unfold_nd<1>(signal, {.kernel = {3}});            // 1, 2 or 3 (or more) spatial dimensions
+```
+
+The argument order after the kernel is `stride`, `padding`, `dilation`, like the other functions of this module (PyTorch
+takes `dilation` first). `fold` is the adjoint of `unfold`, not its inverse. Both have autograd.
+
 ## Losses
 
 Plain functions, in `cognitive_learn/loss/`. Each takes `(prediction, target, reduction = reduction::mean)`.
@@ -269,6 +382,8 @@ Plain functions, in `cognitive_learn/loss/`. Each takes `(prediction, target, re
 |---|---|
 | `loss::mse` | regression |
 | `loss::mae` | regression, less sensitive to outliers |
+| `loss::huber(p, t, how, delta = 1)` | regression, quadratic near zero, linear far from it |
+| `loss::sparse_categorical_cross_entropy_with_logits(z, indices, how, dim = -1)` | several classes, raw scores and class indices |
 | `loss::binary_cross_entropy` | two classes, probabilities as input |
 | `loss::binary_cross_entropy_with_logits` | two classes, raw scores as input |
 | `loss::categorical_cross_entropy(p, t, how, dim = -1)` | several classes, probabilities as input |
@@ -284,9 +399,11 @@ Each optimiser registers parameters with `add_param`, and `step()` updates them 
 
 | Optimiser | Config | Notes |
 |---|---|---|
-| `optimizer::sgd<T>` | `sgd_config{learning_rate, momentum}` | Momentum keeps one velocity per parameter |
+| `optimizer::sgd<T>` | `sgd_config{learning_rate, momentum, weight_decay, nesterov}` | Momentum keeps one velocity per parameter |
 | `optimizer::adam<T>` | `adam_config{learning_rate, beta1, beta2, eps, weight_decay}` | `weight_decay` above zero gives AdamW (decoupled decay) |
-| `optimizer::rmsprop<T>` | `rmsprop_config{learning_rate, alpha, eps}` | |
+| `optimizer::rmsprop<T>` | `rmsprop_config{learning_rate, alpha, eps, weight_decay}` | `weight_decay` is an L2 penalty on the gradient |
+
+`set_grad_clip_norm(max_norm)` or `set_grad_clip_value(limit)` turns on gradient clipping inside `step()`, also when the trainer calls it.
 
 The learning rate must be finite and greater than zero, otherwise the constructor reports `learning_rate_invalid`.
 
@@ -380,6 +497,7 @@ ctest --test-dir build/Release --output-on-failure -R "learn|optimizer|nn_"
 | `nn_trainer` | training loop, evaluation, prediction, both layouts, a convolution model through the trainer |
 | `nn_conv1d` | `nn::conv1d` output against a reference implementation (stride, padding, batch), gradients, and invalid arguments |
 | `nn_conv_nd` | conv2d / conv3d layers: shapes, parity with the core ops, gradients, per-dimension options, groups, invalid arguments |
+| `learn_sequence` | rnn / lstm / gru (values, gradients, native against oneDNN, layers), residual, transformer, unfold / fold |
 | `learn_functional` | `functional::embedding`, `dropout`, `layer_norm`, `batch_norm`, `flatten`, `conv1d`, `conv2d`, `conv3d`: values, gradients against finite differences, modes, invalid arguments |
 | `nn_new_layers` | `nn::flatten`, `embedding`, `dropout`, `layer_norm`, `batch_norm`, the convolution backend selector, train / eval modes in `sequential` and the trainer |
 

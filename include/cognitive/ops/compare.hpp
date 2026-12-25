@@ -1,6 +1,6 @@
 #pragma once
 
-#include <cognitive/ops/elementwise.hpp>
+#include <cognitive/kernel/native/elementwise.hpp>
 #include <cognitive/properties/is_can_compare.hpp>
 #include <cognitive/properties/is_like_tensor.hpp>
 #include <cognitive/tensor/core.hpp>

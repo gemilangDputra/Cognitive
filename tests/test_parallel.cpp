@@ -5,7 +5,9 @@
 #include <vector>
 
 #include <cognitive/cognitive.hpp>
-#include <cognitive/detail/parallel.hpp>
+#include <cognitive/kernel/native/parallel.hpp>
+
+#include <stdexcept>
 
 #include "check.hpp"
 
@@ -47,9 +49,18 @@ static void big_matmul_matches_reference() {
     CHECK(ok);
 }
 
+static void exceptions_reach_the_caller() {
+    for (std::size_t failing : {0u, 50u, 99u}) {                          // caller's chunk and workers
+        CHECK_THROWS(cognitive::detail::parallel_for(100, 1, [&](std::size_t b, std::size_t e) {
+            if (failing >= b && failing < e) throw std::runtime_error("boom");
+        }, 4), std::runtime_error);
+    }
+}
+
 int main() {
     cognitive::log::set_level(spdlog::level::off);
     parallel_for_covers_everything();
     big_matmul_matches_reference();
+    exceptions_reach_the_caller();
     return test::exit_code();
 }

@@ -6,6 +6,9 @@ set(COGNITIVE_LEARN_TESTS
     learn_activation
     learn_text
     learn_loss
+    learn_extras
+    learn_attention_pool
+    learn_transposed_conv
     optimizer
     optimizer_io
     nn_layers
@@ -14,6 +17,8 @@ set(COGNITIVE_LEARN_TESTS
     nn_conv_nd
     nn_new_layers
     learn_functional
+    learn_sequence
+    learn_conv
 )
 
 foreach(name IN LISTS COGNITIVE_LEARN_TESTS)
@@ -29,3 +34,8 @@ cognitive_add_header_check(cognitive_learn_header_check
         "${PROJECT_BINARY_DIR}/generated"
     LINK
         cognitive::learn cognitive_dev_flags)
+
+# Every file of standalone/ includes one learn header and must link.
+cognitive_add_standalone_check(cognitive_learn_standalone_check
+    DIR "${CMAKE_CURRENT_SOURCE_DIR}/standalone"
+    LINK cognitive::learn cognitive_dev_flags)

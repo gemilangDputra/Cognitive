@@ -46,7 +46,7 @@
  */
 
 #include <cognitive/autograd/mode.hpp>
-#include <cognitive/core/text.hpp>            // shape_text
+#include <cognitive/geometry/text.hpp>            // shape_text
 #include <cognitive/log/report.hpp>           // log::raise, log::warn
 #include <cognitive/properties/is_number_like.hpp>
 #include <cognitive/tensor/tensor.hpp>

@@ -3,10 +3,10 @@
 #include <cstddef>
 #include <type_traits>
 
-#include <cognitive/core/slice.hpp>
+#include <cognitive/geometry/slice.hpp>
 #include <cognitive/properties/is_can_cast.hpp>
 #include <cognitive/properties/is_number_like.hpp>
-#include <cognitive/shape/views.hpp>
+#include <cognitive/geometry/views.hpp>
 
 namespace cognitive::detail {
     /// An integer index (bool excluded): anything that behaves like a whole number.

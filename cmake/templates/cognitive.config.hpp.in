@@ -25,6 +25,7 @@
 #cmakedefine01 COGNITIVE_HAS_ONEDNN
 #cmakedefine01 COGNITIVE_HAS_VISION
 #cmakedefine01 COGNITIVE_HAS_LEARN
+#cmakedefine01 COGNITIVE_HAS_WAVE
 
 namespace cognitive::config {
     inline constexpr bool has_blas   = COGNITIVE_HAS_BLAS   != 0;
@@ -32,4 +33,5 @@ namespace cognitive::config {
     inline constexpr bool has_eigen  = COGNITIVE_HAS_EIGEN  != 0;
     inline constexpr bool has_onednn = COGNITIVE_HAS_ONEDNN != 0;
     inline constexpr bool has_vision = COGNITIVE_HAS_VISION != 0;
+    inline constexpr bool has_wave   = COGNITIVE_HAS_WAVE   != 0;
 }

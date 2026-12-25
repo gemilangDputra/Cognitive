@@ -4,7 +4,7 @@
 #include <type_traits>
 #include <utility>
 
-#include <cognitive/core/text.hpp>
+#include <cognitive/geometry/text.hpp>
 #include <cognitive/log/report.hpp>
 #include <cognitive/ops/inplace.hpp>
 #include "detail/checks.hpp"

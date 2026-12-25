@@ -1,5 +1,6 @@
 #pragma once
 
+#include <complex>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -13,12 +14,12 @@
 #include <cognitive/autograd/requires_grad.hpp>
 #include <cognitive/backend/algorithms.hpp>
 #include <cognitive/backend/tags.hpp>
-#include <cognitive/core/definition.hpp>
-#include <cognitive/core/geometry.hpp>
-#include <cognitive/core/scalar.hpp>
-#include <cognitive/core/layout.hpp>
-#include <cognitive/core/slice.hpp>
-#include <cognitive/detail/nested_list.hpp>
+#include <cognitive/tensor/definition.hpp>
+#include <cognitive/geometry/geometry.hpp>
+#include <cognitive/tensor/scalar.hpp>
+#include <cognitive/geometry/layout.hpp>
+#include <cognitive/geometry/slice.hpp>
+#include <cognitive/tensor/nested_list.hpp>
 #include <cognitive/memory/storage.hpp>
 #include <cognitive/properties/is_can_arithmetic.hpp>
 #include <cognitive/properties/is_can_compare.hpp>
@@ -362,6 +363,22 @@ namespace cognitive {
         tensor inv() const requires properties::can_float_math<T>;
         tensor det() const requires properties::can_float_math<T>;
         svd_result<T> svd() const requires properties::can_float_math<T>;
+        /// Factorisations (ops/factorizations.hpp): `l`, `{q, r}`, `{p, l, u}`.
+        tensor cholesky() const requires properties::can_float_math<T>;
+        qr_result<T> qr() const requires properties::can_float_math<T>;
+        lu_result<T> lu() const requires properties::can_float_math<T>;
+        /// Eigenvalue problems and the real Schur form (ops/eigenvalues.hpp).
+        eig_result<T> eig() const requires std::floating_point<T>;
+        tensor<std::complex<T>> eigvals() const requires std::floating_point<T>;
+        eigh_result<T> eigh() const requires properties::can_float_math<T>;
+        tensor eigvalsh() const requires properties::can_float_math<T>;
+        schur_result<T> schur() const requires properties::can_float_math<T>;
+        /// Matrix properties (ops/matrix_properties.hpp) and least squares (ops/lstsq.hpp).
+        tensor trace() const requires properties::can_add<T>;
+        tensor<std::int64_t> rank() const requires properties::can_float_math<T>;
+        tensor<std::int64_t> rank(const T& tolerance) const requires properties::can_float_math<T>;
+        tensor cond() const requires properties::can_float_math<T>;
+        lstsq_result<T> lstsq(const tensor& b) const requires properties::can_float_math<T>;
         /// `norm(*this - other, p)` (broadcast).
         tensor distance(const tensor& other, double p = 2.0) const requires properties::can_float_math<T>;
         tensor distance(const tensor& other, double p, std::ptrdiff_t dim, bool keepdim = false) const
@@ -381,7 +398,7 @@ namespace cognitive {
         // ---- in-place arithmetic (ops/inplace.hpp) -------------------------
         // The right side is broadcast to this tensor's shape (it must not
         // grow it); writing to a tensor that requires grad is reported as a
-        // warning, like `fill`. Scalars are converted to `T` only when the value survives (core/scalar.hpp).
+        // warning, like `fill`. Scalars are converted to `T` only when the value survives (tensor/scalar.hpp).
         tensor& operator+=(const tensor& rhs) requires properties::can_add<T>;
         tensor& operator-=(const tensor& rhs) requires properties::can_sub<T>;
         tensor& operator*=(const tensor& rhs) requires properties::can_mul<T>;

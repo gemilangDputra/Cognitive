@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <functional>
+#include <optional>
 
 #include <cognitive/log/report.hpp>
 #include <cognitive/memory/storage.hpp>
@@ -24,9 +26,18 @@ namespace cognitive::vision::detail {
                                                        src.height(), src.width(), src.channels());
         }
         if (dst.data().shares_storage_with(src.data())) return dst;   // already the same pixels
-        const auto in = src.data().request_read();
-        auto out = dst.data().request_write();
-        std::copy_n(in.data(), src.size(), out.data());
+        // Lock in storage-address order (like tensor/paired_read.hpp), so that
+        // store(a, b) and store(b, a) on two threads cannot deadlock.
+        std::optional<memory::read_access<float>> in;
+        std::optional<memory::write_access<float>> out;
+        if (std::less<const void*>{}(src.data().storage_id(), dst.data().storage_id())) {
+            in.emplace(src.data().request_read());
+            out.emplace(dst.data().request_write());
+        } else {
+            out.emplace(dst.data().request_write());
+            in.emplace(src.data().request_read());
+        }
+        std::copy_n(in->data(), src.size(), out->data());
         return dst;
     }
 

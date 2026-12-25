@@ -17,8 +17,8 @@
  * functions. Use the functions for a one-off computation, for a weight you manage yourself (a fixed filter bank,
  * weights shared between two calls), or inside your own layer.
  *
- * What the functions do is what the core ops (ops/conv.hpp) do: shapes and the meaning of the options are in
- * ops/conv_plan.hpp, "convolution" is cross-correlation, an input without a batch dimension gives an output
+ * What the functions do is what the core ops (functional/convolution.hpp) do: shapes and the meaning of the options are in
+ * functional/conv_plan.hpp, "convolution" is cross-correlation, an input without a batch dimension gives an output
  * without one, and autograd gives the gradients of the input, the weight and the bias (the backward pass is not
  * differentiable). The backend selector is the same one: `backend::automatic` by default (oneDNN, then BLAS, then
  * native, whichever is compiled in, enabled and big enough), and a named backend is strict.
@@ -36,24 +36,12 @@
 #include <cstddef>
 
 #include <cognitive/backend/tags.hpp>
-#include <cognitive/ops/conv.hpp>
+#include <cognitive_learn/functional/convolution.hpp>
 #include <cognitive/tensor/core.hpp>
 #include <cognitive_learn/module.hpp>
+#include <cognitive_learn/kernel/impl/conv.hpp>
 
 namespace cognitive::learn::functional {
-    namespace detail {
-        /// The options that say "this number in every spatial dimension".
-        template<std::size_t D>
-        cognitive::conv_options<D> uniform_conv_options(std::size_t stride, std::size_t padding, std::size_t dilation,
-                                                        std::size_t groups) {
-            cognitive::conv_options<D> opt;
-            opt.stride = cognitive::conv_options<D>::filled(stride);
-            opt.padding = cognitive::conv_options<D>::filled(padding);
-            opt.dilation = cognitive::conv_options<D>::filled(dilation);
-            opt.groups = groups;
-            return opt;
-        }
-    }
 
 // One family per dimensionality: with / without bias, plain numbers or an options struct.
 #define COGNITIVE_LEARN_CONV_FAMILY(NAME, D)                                                                         \
