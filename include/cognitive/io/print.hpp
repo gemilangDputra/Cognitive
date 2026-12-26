@@ -34,60 +34,70 @@
  */
 
 namespace cognitive {
+    namespace detail {
+        /// The text of any tensor. `data` is host memory laid out as `data_stride` / `data_offset` say;
+        /// the attributes describe `t` itself.
+        template<typename Tensor, typename T>
+        std::ostream& print_tensor(std::ostream& os, const Tensor& t, const T* data, const shape_t& data_stride,
+                                   std::size_t data_offset) {
+            const print_option options = print_option::current(os);
+            const std::string prefix = std::string(Tensor::type_name) + "(";
+
+            std::string text = prefix;
+            if (t.size() == 0) {
+                text += "[]";
+            } else {
+                const array_printer<T> printer(data, t.shape(), data_stride, data_offset, options, prefix.size());
+                text += printer.render();
+            }
+
+            std::vector<std::string> attributes;
+            if (options.show_shape || t.size() == 0) {
+                attributes.push_back("shape=" + shape_text(t.shape()));
+            }
+            if (options.show_stride) {
+                attributes.push_back("stride=" + shape_text(t.stride()));
+            }
+            if (options.show_offset) {
+                attributes.push_back("offset=" + std::to_string(t.offset()));
+            }
+            if (options.show_layout) {
+                attributes.push_back("layout=" + std::string(to_string(t.layout())));
+                attributes.push_back(std::string("contiguous=") +
+                                     (properties::is_contiguous(t) ? "true" : "false"));
+            }
+            if (t.requires_grad()) {
+                attributes.push_back(t.is_leaf() ? std::string("requires_grad=true")
+                                                 : "grad_fn=<" + std::string(t.grad_fn_name()) + ">");
+            }
+
+            // Attributes go after the data, wrapped at `linewidth`, aligned under "[".
+            const std::string indent = spaces(prefix.size());
+            const auto last_newline = text.rfind('\n');
+            std::size_t line_length = last_newline == std::string::npos
+                                          ? text.size()
+                                          : text.size() - last_newline - 1;
+            for (const std::string& attribute : attributes) {
+                if (line_length + 2 + attribute.size() > options.linewidth) {
+                    text += ",\n" + indent;
+                    line_length = indent.size();
+                } else {
+                    text += ", ";
+                    line_length += 2;
+                }
+                text += attribute;
+                line_length += attribute.size();
+            }
+
+            text += ")";
+            return os << text;
+        }
+    }
+
     template<typename T>
     std::ostream& operator<<(std::ostream& os, const tensor<T>& t) {
-        const print_option options = print_option::current(os);
-        const std::string prefix = std::string(tensor<T>::type_name) + "(";
-
-        std::string text = prefix;
-        if (t.size() == 0) {
-            text += "[]";
-        } else {
-            const auto access = t.request_read();   // held while formatting
-            const detail::array_printer<T> printer(
-                access.data(), t.shape(), t.stride(), t.offset(), options, prefix.size());
-            text += printer.render();
-        }
-
-        std::vector<std::string> attributes;
-        if (options.show_shape || t.size() == 0) {
-            attributes.push_back("shape=" + shape_text(t.shape()));
-        }
-        if (options.show_stride) {
-            attributes.push_back("stride=" + shape_text(t.stride()));
-        }
-        if (options.show_offset) {
-            attributes.push_back("offset=" + std::to_string(t.offset()));
-        }
-        if (options.show_layout) {
-            attributes.push_back("layout=" + std::string(to_string(t.layout())));
-            attributes.push_back(std::string("contiguous=") +
-                                 (properties::is_contiguous(t) ? "true" : "false"));
-        }
-        if (t.requires_grad()) {
-            attributes.push_back(t.is_leaf() ? std::string("requires_grad=true")
-                                             : "grad_fn=<" + std::string(t.grad_fn_name()) + ">");
-        }
-
-        // Attributes go after the data, wrapped at `linewidth`, aligned under "[".
-        const std::string indent = detail::spaces(prefix.size());
-        const auto last_newline = text.rfind('\n');
-        std::size_t line_length = last_newline == std::string::npos
-                                      ? text.size()
-                                      : text.size() - last_newline - 1;
-        for (const std::string& attribute : attributes) {
-            if (line_length + 2 + attribute.size() > options.linewidth) {
-                text += ",\n" + indent;
-                line_length = indent.size();
-            } else {
-                text += ", ";
-                line_length += 2;
-            }
-            text += attribute;
-            line_length += attribute.size();
-        }
-
-        text += ")";
-        return os << text;
+        if (t.size() == 0) return detail::print_tensor(os, t, static_cast<const T*>(nullptr), t.stride(), 0);
+        const auto access = t.request_read();   // held while formatting
+        return detail::print_tensor(os, t, access.data(), t.stride(), t.offset());
     }
 }

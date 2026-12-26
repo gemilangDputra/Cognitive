@@ -6,7 +6,7 @@
 #include <vector>
 
 #include <cognitive/cognitive.hpp>
-#include <cognitive/memory/storage.hpp>
+#include <cognitive/device/cpu/storage.hpp>
 
 #include "check.hpp"
 
@@ -157,7 +157,7 @@ static void autograd_flags() {
 }
 
 static void storage_rules() {
-    auto s = cognitive::memory::make_storage<double>(10);
+    auto s = cognitive::device::cpu::make_storage<double>(10);
     CHECK_EQ(s->size(), std::size_t{10});
     {
         auto r = s->request_read();
@@ -171,8 +171,8 @@ static void storage_rules() {
     }
     CHECK_EQ(s->request_read().data()[9], 1.5);
 
-    CHECK_THROWS(cognitive::memory::make_storage<double>(4, 3), std::invalid_argument);
-    CHECK_THROWS(cognitive::memory::make_storage<double>(4, 4), std::invalid_argument);
+    CHECK_THROWS(cognitive::device::cpu::make_storage<double>(4, 3), std::invalid_argument);
+    CHECK_THROWS(cognitive::device::cpu::make_storage<double>(4, 4), std::invalid_argument);
 }
 
 static void any_element_type() {

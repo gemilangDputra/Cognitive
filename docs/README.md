@@ -16,7 +16,7 @@ The project overview is in the [main README](../README.md).
 ## Modules
 
 - [Cognitive Core](cognitive.md): tensors, backends, linear algebra, save and load.
-  - [Autograd](cognitive/autograd.md) and [Memory](cognitive/memory.md): design and principles.
+  - [Autograd](cognitive/autograd.md) and [Memory](cognitive/device.md): design and principles.
   - [Errors](cognitive/errors.md), [Backends](cognitive/backends.md) and [Threading](cognitive/threading.md).
 - [Cognitive Learn](cognitive_learn.md): layers, losses, optimisers, the trainer and text.
 - [Cognitive Vision](cognitive_vision.md): images and video.

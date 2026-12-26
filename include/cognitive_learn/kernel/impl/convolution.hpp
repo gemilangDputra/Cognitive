@@ -56,7 +56,7 @@ namespace cognitive::detail {
 
     private:
         std::vector<std::optional<tensor<T>>> packed_;
-        std::vector<std::optional<memory::read_access<T>>> access_;
+        std::vector<std::optional<device::cpu::read_access<T>>> access_;
         std::vector<const T*> ptr_;
     };
 

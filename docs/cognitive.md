@@ -2,7 +2,7 @@
 
 The tensor library in `include/cognitive/`. New here? Start with [Get Started](cognitive/get-started.md).
 
-Design documents: [Autograd](cognitive/autograd.md) and [Memory](cognitive/memory.md).
+Design documents: [Autograd](cognitive/autograd.md) and [Memory](cognitive/device.md).
 
 - [Backends](#backends-native-first-accelerators-optional)
 - [Layout](#layout-one-file-one-responsibility)
@@ -154,7 +154,7 @@ include/cognitive/
     blas/ lapack/ eigen/ onednn/     accelerator kernels
   geometry/             shape, stride, layout, slice, broadcasting, views, iteration
   tensor/               the tensor: declaration, construction, access, random engine, scalar conversion
-  autograd/  memory/  io/  log/  properties/
+  autograd/  device/  io/  log/  properties/
 ```
 
 `ops/arithmetic.hpp` and a few other headers still hold their implementation.

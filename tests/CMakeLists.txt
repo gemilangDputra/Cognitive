@@ -6,6 +6,7 @@ set(COGNITIVE_TESTS
     blas
     construct
     decomp
+    device
     diag
     error
     hardening
@@ -28,15 +29,26 @@ set(COGNITIVE_TESTS
     view
 )
 
+if(COGNITIVE_USE_OPENCL)
+    list(APPEND COGNITIVE_TESTS opencl opencl_tensor opencl_ops)
+endif()
+
 foreach(name IN LISTS COGNITIVE_TESTS)
     cognitive_add_test(${name} LINK cognitive::cognitive cognitive_dev_flags)
 endforeach()
+if(COGNITIVE_USE_OPENCL)
+    set_tests_properties(opencl opencl_tensor opencl_ops PROPERTIES SKIP_RETURN_CODE 77)
+endif()
 
 # Every public header, source and generated, compiles on its own and twice in a row.
 # The headers of include/cognitive_vision/, cognitive_learn/ and cognitive_wave/ belong to optional modules
 # and are checked by their own tests (they refuse to compile when the module is not enabled).
+set(COGNITIVE_HEADER_CHECK_EXCLUDE "^cognitive_(vision|learn|wave)/")
+if(NOT COGNITIVE_USE_OPENCL)
+    string(APPEND COGNITIVE_HEADER_CHECK_EXCLUDE "|^cognitive/device/opencl/")
+endif()
 cognitive_add_header_check(cognitive_header_check
-    EXCLUDE "^cognitive_(vision|learn|wave)/"
+    EXCLUDE "${COGNITIVE_HEADER_CHECK_EXCLUDE}"
     INCLUDE_DIRS
         "${PROJECT_SOURCE_DIR}/include"
         "${PROJECT_BINARY_DIR}/generated"

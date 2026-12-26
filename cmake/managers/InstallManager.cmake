@@ -35,6 +35,8 @@ function(_cognitive_package_dependency target out)
         string(APPEND _code "find_dependency(${_package} CONFIG HINTS \"${${_package}_DIR}\")\n")
     elseif(target STREQUAL "Threads::Threads")
         string(APPEND _code "set(THREADS_PREFER_PTHREAD_FLAG ON)\nfind_dependency(Threads)\n")
+    elseif(target STREQUAL "OpenCL::OpenCL")
+        string(APPEND _code "find_dependency(OpenCL)\n")
     elseif(target MATCHES "^(BLAS|LAPACK)::")
         set(_name ${CMAKE_MATCH_1})
         if(BLA_VENDOR)
@@ -90,7 +92,7 @@ function(cognitive_setup_install)
             if(IS_DIRECTORY "${_root}/${_dir}")
                 install(DIRECTORY "${_root}/${_dir}"
                     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
-                    FILES_MATCHING PATTERN "*.hpp"
+                    FILES_MATCHING PATTERN "*.hpp" PATTERN "*.cl"
                     PATTERN "src" EXCLUDE)
             endif()
         endforeach()

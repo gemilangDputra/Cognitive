@@ -13,8 +13,8 @@
 #include <utility>
 
 #include <cognitive/log/report.hpp>
-#include <cognitive/memory/aligned_deleter.hpp>
-#include <cognitive/memory/allocator.hpp>
+#include <cognitive/device/cpu/aligned_deleter.hpp>
+#include <cognitive/device/cpu/allocator.hpp>
 
 /**
  * @file storage.hpp
@@ -45,7 +45,7 @@
  *    because `a` and `b` may be views of the same storage.
  */
 
-namespace cognitive::memory {
+namespace cognitive::device::cpu {
     /// Default allocation alignment: one cache line, also good for AVX-512.
     inline constexpr std::size_t default_alignment = 64;
 
@@ -244,4 +244,4 @@ namespace cognitive::memory {
                  std::size_t alignment = std::max(alignof(T), default_alignment)) {
         return storage<T>::create(size, alignment);
     }
-} // namespace cognitive::memory
+} // namespace cognitive::device::cpu

@@ -3,7 +3,7 @@
 #include <functional>
 #include <optional>
 
-#include <cognitive/memory/storage.hpp>
+#include <cognitive/device/cpu/storage.hpp>
 #include <cognitive/tensor/declaration.hpp>
 
 namespace cognitive::detail {
@@ -39,8 +39,8 @@ namespace cognitive::detail {
         const T* b() const noexcept { return b_; }
 
     private:
-        std::optional<memory::read_access<T>> first_;
-        std::optional<memory::read_access<T>> second_;
+        std::optional<device::cpu::read_access<T>> first_;
+        std::optional<device::cpu::read_access<T>> second_;
         const T* a_ = nullptr;
         const T* b_ = nullptr;
     };

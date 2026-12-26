@@ -20,7 +20,8 @@
 #include <cognitive/geometry/layout.hpp>
 #include <cognitive/geometry/slice.hpp>
 #include <cognitive/tensor/nested_list.hpp>
-#include <cognitive/memory/storage.hpp>
+#include <cognitive/device/cpu/storage.hpp>
+#include <cognitive/device/kind.hpp>
 #include <cognitive/properties/is_can_arithmetic.hpp>
 #include <cognitive/properties/is_can_compare.hpp>
 #include <cognitive/properties/is_like_tensor.hpp>
@@ -78,7 +79,7 @@ namespace cognitive {
      * use is fine, mutating it needs external synchronisation).
      */
     template<typename T>
-    class tensor {
+    class tensor<T, device::kind::cpu> {
     public:
         using value_type = T;
 
@@ -208,12 +209,19 @@ namespace cognitive {
             return data_ && data_ == other.data_;
         }
 
+        // ---- device (access.hpp) ---------------------------------------
+        /// Where the elements live. Always `cpu` for now.
+        cognitive::device::kind device() const noexcept { return cognitive::device::kind::cpu; }
+        /// The tensor on `target`. For `cpu` this is the same handle (shared storage, nothing
+        /// is copied); `opencl` and `cuda` are not implemented yet and raise.
+        tensor to(cognitive::device::kind target) const;
+
         // ---- element access (access.hpp) -------------------------------
         /// Shared access to the whole storage (element `(i, j)` is at
         /// `data()[offset() + i*stride()[0] + j*stride()[1]]`). Keep it short-lived.
-        memory::read_access<T> request_read() const;
+        device::cpu::read_access<T> request_read() const;
         /// Exclusive access; fails for a const view.
-        memory::write_access<T> request_write();
+        device::cpu::write_access<T> request_write();
         /// One element by non-negative indices (takes the read lock).
         T at(std::initializer_list<std::size_t> indices) const;
         /// The only element of a one-element tensor.
@@ -564,7 +572,7 @@ namespace cognitive {
         friend struct detail::inplace_access;
 
         /// A tensor over an existing storage with the given geometry.
-        tensor(std::shared_ptr<memory::storage<T>> data, geometry geo, cognitive::layout lay, bool read_only);
+        tensor(std::shared_ptr<device::cpu::storage<T>> data, geometry geo, cognitive::layout lay, bool read_only);
         /// Fresh storage for `shape`, elements uninitialised.
         tensor(detail::uninitialized_tag, shape_t shape, cognitive::layout lay);
         /// Fresh storage filled from values in logical order.
@@ -604,7 +612,7 @@ namespace cognitive {
         std::size_t size_ = 1;
         cognitive::layout layout_ = cognitive::layout::row_major;
         bool read_only_ = false;
-        std::shared_ptr<memory::storage<T>> data_;
+        std::shared_ptr<device::cpu::storage<T>> data_;
         std::shared_ptr<autograd::node<T>> grad_fn_;
     };
 

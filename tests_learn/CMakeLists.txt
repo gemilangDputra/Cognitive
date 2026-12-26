@@ -6,6 +6,8 @@ set(COGNITIVE_LEARN_TESTS
     learn_activation
     learn_text
     learn_loss
+    learn_loss_extra
+    learn_data
     learn_extras
     learn_attention_pool
     learn_transposed_conv

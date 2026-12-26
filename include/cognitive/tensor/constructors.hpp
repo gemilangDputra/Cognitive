@@ -85,7 +85,7 @@ namespace cognitive {
 
     // ---- private constructors ---------------------------------------------
     template<typename T>
-    tensor<T>::tensor(std::shared_ptr<memory::storage<T>> data, geometry geo,
+    tensor<T>::tensor(std::shared_ptr<device::cpu::storage<T>> data, geometry geo,
                       cognitive::layout lay, bool read_only)
         : geo_(std::move(geo)),
           size_(shape::checked_numel(geo_.shape, "tensor()")),
@@ -102,7 +102,7 @@ namespace cognitive {
         : geo_{std::move(shape), {}, 0},
           size_(shape::checked_numel(geo_.shape, "tensor()")),
           layout_(lay),
-          data_(memory::make_storage<T>(size_)) {
+          data_(device::cpu::make_storage<T>(size_)) {
         geo_.stride = contiguous_stride(geo_.shape, lay);
     }
 

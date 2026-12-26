@@ -21,6 +21,13 @@ function(cognitive_setup_target)
     # test_version compares the generated version.hpp with the version CMake knows.
     target_compile_definitions(cognitive INTERFACE COGNITIVE_CMAKE_VERSION="${PROJECT_VERSION}")
 
+    # Where the OpenCL kernel sources are read at run time (COGNITIVE_OPENCL_KERNEL_DIR in the environment wins).
+    if(COGNITIVE_USE_OPENCL)
+        set(_kernels cognitive/kernel/opencl/program)
+        target_compile_definitions(cognitive INTERFACE
+            "COGNITIVE_OPENCL_KERNEL_DIR=\"$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include/${_kernels}>$<INSTALL_INTERFACE:$<INSTALL_PREFIX>/${CMAKE_INSTALL_INCLUDEDIR}/${_kernels}>\"")
+    endif()
+
     # Whatever the dependencies and backends asked to be linked.
     get_property(_links GLOBAL PROPERTY COGNITIVE_LINK_TARGETS)
     if(_links)

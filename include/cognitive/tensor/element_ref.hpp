@@ -7,7 +7,7 @@
 
 #include <cognitive/tensor/definition.hpp>
 #include <cognitive/log/report.hpp>
-#include <cognitive/memory/storage.hpp>
+#include <cognitive/device/cpu/storage.hpp>
 
 namespace cognitive {
     /**
@@ -51,10 +51,10 @@ namespace cognitive {
     private:
         friend class tensor<T>;
 
-        element_ref(std::shared_ptr<memory::storage<T>> data, std::size_t position, bool read_only)
+        element_ref(std::shared_ptr<device::cpu::storage<T>> data, std::size_t position, bool read_only)
             : storage_(std::move(data)), position_(position), read_only_(read_only) {}
 
-        std::shared_ptr<memory::storage<T>> storage_;
+        std::shared_ptr<device::cpu::storage<T>> storage_;
         std::size_t position_;
         bool read_only_;
     };

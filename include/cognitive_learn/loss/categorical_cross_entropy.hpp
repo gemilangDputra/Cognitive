@@ -30,6 +30,7 @@
 #include <cognitive/geometry/validate.hpp>     // shape::normalize_dim
 #include <cognitive/tensor/core.hpp>        // tensor, operator -, *
 #include <cstddef>
+#include <cognitive_learn/loss/log_softmax.hpp>
 #include <cognitive_learn/loss/reduction.hpp>
 #include <cognitive_learn/module.hpp>
 
@@ -66,8 +67,7 @@ namespace cognitive::learn::loss {
 
         const std::size_t d = shape::normalize_dim(dim, logits.ndim(), "categorical_cross_entropy_with_logits()");
         const auto dd = static_cast<std::ptrdiff_t>(d);
-        const tensor<T> shifted = logits - logits.max(dd, true);
-        const tensor<T> log_probs = shifted - shifted.exp().sum(dd, true).log();
+        const tensor<T> log_probs = detail::log_softmax(logits, dd);
         const tensor<T> per_sample = -(target * log_probs).sum(dd);
         return detail::apply_reduction(per_sample, how, "categorical_cross_entropy_with_logits");
     }

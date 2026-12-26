@@ -46,7 +46,7 @@ Copying a tensor is cheap and shares the storage. Use `copy()` for independent d
 }                                  // lock released here
 ```
 
-Breaking these rules can deadlock. See also [Memory](memory.md).
+Breaking these rules can deadlock. See also [Memory](device.md).
 
 ## Autograd
 

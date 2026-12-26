@@ -3,7 +3,7 @@
 #include <new>
 #include <cstddef>
 
-namespace cognitive::memory {
+namespace cognitive::device::cpu {
     /**
      * @brief Allocates an aligned block of raw memory for elements of type T.
      *

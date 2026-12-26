@@ -5,6 +5,7 @@
  * @brief Umbrella header: include this to use the library.
  */
 
+#include <cognitive/device/kind.hpp>
 #include <cognitive/version.hpp>
 #include <cognitive/config.hpp>
 

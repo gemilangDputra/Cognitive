@@ -15,6 +15,7 @@ the autograd engine's job, so no layer writes its own gradient.
 - [Convolution functions](#convolution-functions)
 - [Functional](#functional)
 - [Activations](#activations)
+- [Data](#data)
 - [Losses](#losses)
 - [Optimisers](#optimisers)
 - [The trainer](#the-trainer)
@@ -64,7 +65,7 @@ The headers are in `include/cognitive_learn/` and are included with the `cogniti
 | `columns` (default) | `{features, 1}` | `{features, n}` | 0 |
 | `batch_first` | `{features...}` | `{n, features...}` | last (-1) |
 
-`nn::linear`, `nn::layer_norm`, `nn::batch_norm` and `nn::trainer` take the layout as a constructor argument, and the convolution layers always work batch first. Every layer and the trainer of one model must use the same value. The losses and `softmax` take the class dimension explicitly. See `nn/layout.hpp`.
+`nn::linear`, `nn::layer_norm`, `nn::batch_norm` and `nn::trainer` take the layout as a constructor argument, and the convolution layers always work batch first. Every layer and the trainer of one model must use the same value. The losses and `softmax` take the class dimension explicitly. See `data/layout.hpp`.
 
 **Modules.** A module is a type with `forward(const tensor<T>&)` and `collect_parameters(...)`. Anything that meets that contract works in `sequential` and the trainer. The layers of `nn::` derive from `nn::module<Derived, T>`, which adds `operator()`, `parameters()` and the training mode.
 
@@ -190,7 +191,7 @@ The module is laid out like this:
 include/cognitive_learn/
   functional/           public operations; *_plan.hpp holds options and shape rules
   kernel/{impl,native,blas,onednn,dispatch}/
-  activation/  nn/  loss/  optimizer/  text/
+  activation/  data/  nn/  loss/  optimizer/  text/
 ```
 
 ## Functional
@@ -338,6 +339,18 @@ auto e = F::unfold_nd<1>(signal, {.kernel = {3}});            // 1, 2 or 3 (or m
 The argument order after the kernel is `stride`, `padding`, `dilation`, like the other functions of this module (PyTorch
 takes `dilation` first). `fold` is the adjoint of `unfold`, not its inverse. Both have autograd.
 
+## Data
+
+Everything about training data is in `cognitive_learn/data/` (include `data/data.hpp` for all of it), namespace `cognitive::learn::data`.
+
+```cpp
+data::sample<float> one{input, target};                    // one example
+auto batch = data::make_batch(samples);                    // data::mini_batch, columns layout
+auto rows = data::make_batch(samples, data::batch_layout::batch_first);
+```
+
+The older names `nn::sample`, `nn::mini_batch` and `nn::batch_layout` still work.
+
 ## Losses
 
 Plain functions, in `cognitive_learn/loss/`. Each takes `(prediction, target, reduction = reduction::mean)`.
@@ -352,6 +365,15 @@ Plain functions, in `cognitive_learn/loss/`. Each takes `(prediction, target, re
 | `loss::binary_cross_entropy_with_logits` | two classes, raw scores as input |
 | `loss::categorical_cross_entropy(p, t, how, dim = -1)` | several classes, probabilities as input |
 | `loss::categorical_cross_entropy_with_logits(z, t, how, dim = -1)` | several classes, raw scores as input |
+
+| `loss::l1` | another name for `mae` |
+| `loss::nll(log_probs, indices, how, dim = -1)` | several classes, log-probabilities and class indices |
+| `loss::kl_divergence(p, t, how, dim = -1)` | match a target distribution, probabilities as input |
+| `loss::kl_divergence_with_logits(z, t, how, dim = -1)` | match a target distribution, raw scores as input |
+| `loss::cosine_embedding(x1, x2, y, how, margin = 0, dim = -1)` | pairs of embeddings, `y` is 1 or -1 |
+| `loss::contrastive(x1, x2, y, how, margin = 1, dim = -1)` | pairs of embeddings, `y` is 1 (similar) or 0 |
+
+The pairwise losses take three tensors, so they are used in your own training loop, not as the loss of `nn::trainer`.
 
 `reduction` is `mean` (average over elements), `sum` (total) or `none` (one value per element).
 

@@ -34,13 +34,21 @@ namespace cognitive {
     }
 
     template<typename T>
-    memory::read_access<T> tensor<T>::request_read() const {
+    tensor<T> tensor<T>::to(cognitive::device::kind target) const {
+        if (target != cognitive::device::kind::cpu) {
+            log::raise<log::code::device_unsupported>("to()", cognitive::device::to_string(target));
+        }
+        return *this;
+    }
+
+    template<typename T>
+    device::cpu::read_access<T> tensor<T>::request_read() const {
         require_storage("request_read()");
         return data_->request_read();
     }
 
     template<typename T>
-    memory::write_access<T> tensor<T>::request_write() {
+    device::cpu::write_access<T> tensor<T>::request_write() {
         require_storage("request_write()");
         require_writable("request_write()");
         return data_->request_write();

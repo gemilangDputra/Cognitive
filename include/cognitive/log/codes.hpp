@@ -217,6 +217,8 @@ namespace cognitive::log {
         rnn_invalid             = 1053,
         transformer_invalid     = 1054,
         unfold_invalid          = 1055,
+        loss_target_value       = 1056,
+        batch_range             = 1057,
         // ---- 11xx: io (save and load) -----------------------------------
         io_open                 = 1101,
         io_write                = 1102,
@@ -242,7 +244,15 @@ namespace cognitive::log {
         audio_encode            = 1212,
         above_nyquist           = 1251,
         signal_flat             = 1252,
-        audio_clipping          = 1253
+        audio_clipping          = 1253,
+        // ---- 13xx: device (OpenCL) -------------------------------------
+        opencl_call             = 1301,
+        opencl_build            = 1302,
+        opencl_no_device        = 1303,
+        opencl_source           = 1304,
+        opencl_usage            = 1305,
+        device_unsupported      = 1306,
+        device_mismatch         = 1307
     };
 
     /// Exception thrown for an `error` entry.
@@ -627,6 +637,10 @@ namespace cognitive::log {
              "invalid transformer: {}"},
             {unfold_invalid, error, invalid_argument,
              "invalid unfold / fold: {}"},
+            {loss_target_value, error, invalid_argument,
+             "the target value {} is not allowed (expected {})"},
+            {batch_range, error, out_of_range,
+             "the batch [{}, {}) does not fit {} sample(s)"},
             {io_open, error, runtime_error,
              "cannot open '{}' for {}"},
             {io_write, error, runtime_error,
@@ -676,6 +690,20 @@ namespace cognitive::log {
              "the signal is {}, so its shape cannot be scaled"},
             {audio_clipping, warning, none,
              "the peak {} is beyond full scale [-1, 1] and is clipped"},
+            {opencl_call, error, runtime_error,
+             "OpenCL error {}"},
+            {opencl_build, error, runtime_error,
+             "cannot build the kernel file '{}':\n{}"},
+            {opencl_no_device, error, runtime_error,
+             "no OpenCL device of the requested type ({})"},
+            {opencl_source, error, runtime_error,
+             "cannot read the kernel file '{}'"},
+            {opencl_usage, error, invalid_argument,
+             "{}"},
+            {device_unsupported, error, invalid_argument,
+             "tensors on device '{}' are not implemented yet"},
+            {device_mismatch, error, invalid_argument,
+             "the tensors belong to different OpenCL contexts"},
         });
     }();
 

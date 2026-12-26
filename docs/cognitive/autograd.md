@@ -154,4 +154,4 @@ If the backward reads the values of a tensor, pass it in the `saved` list, for e
 - **One backward per graph at a time.** Do not run `backward()` on the same graph from several threads.
 - **Integers have no gradients.** Asking for one is an error.
 
-See also [Memory](memory.md).
+See also [Memory](device.md).

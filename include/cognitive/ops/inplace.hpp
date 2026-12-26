@@ -89,8 +89,8 @@ namespace cognitive {
             }
         } const attach_node{*this, next};
 
-        std::optional<memory::read_access<T>> in;
-        std::optional<memory::write_access<T>> out;
+        std::optional<device::cpu::read_access<T>> in;
+        std::optional<device::cpu::write_access<T>> out;
         if (std::less<const void*>{}(source.storage_id(), storage_id())) {
             in.emplace(source.request_read());
             out.emplace(data_->request_write());

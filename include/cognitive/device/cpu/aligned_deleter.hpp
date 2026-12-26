@@ -2,9 +2,9 @@
 
 #include <cstddef>
 
-#include <cognitive/memory/allocator.hpp>
+#include <cognitive/device/cpu/allocator.hpp>
 
-namespace cognitive::memory {
+namespace cognitive::device::cpu {
     /**
     * @brief Deleter for aligned memory allocations.
     *
@@ -14,7 +14,7 @@ namespace cognitive::memory {
     struct aligned_deleter {
         std::size_t alignment;
         void operator()(T* ptr) const noexcept {
-            cognitive::memory::deallocate<T>(
+            cognitive::device::cpu::deallocate<T>(
                 ptr,
                 alignment
             );

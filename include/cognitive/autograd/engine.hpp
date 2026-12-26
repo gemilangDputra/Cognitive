@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <type_traits>
 #include <unordered_map>
 #include <vector>
 
@@ -19,17 +20,18 @@
  */
 
 namespace cognitive::autograd {
-    template<typename T>
-    void run_backward(const std::shared_ptr<node<T>>& root, const tensor<T>& seed, bool retain_graph) {
+    template<typename T, device::kind D>
+    void run_backward(const std::type_identity_t<std::shared_ptr<node<T, D>>>& root, const tensor<T, D>& seed,
+                      bool retain_graph) {
         const no_grad_guard guard;
 
         // 1. Count, for every node, how many consumers still have to deliver.
-        std::unordered_map<node<T>*, std::size_t> pending;
-        std::vector<node<T>*> all;
-        std::vector<node<T>*> stack{root.get()};
+        std::unordered_map<node<T, D>*, std::size_t> pending;
+        std::vector<node<T, D>*> all;
+        std::vector<node<T, D>*> stack{root.get()};
         pending[root.get()] = 0;
         while (!stack.empty()) {
-            node<T>* n = stack.back();
+            node<T, D>* n = stack.back();
             stack.pop_back();
             all.push_back(n);
             for (const auto& child : n->next) {
@@ -39,23 +41,23 @@ namespace cognitive::autograd {
         }
 
         // 2. Run nodes whose consumers are all done, accumulating gradients.
-        std::unordered_map<node<T>*, tensor<T>> incoming;
+        std::unordered_map<node<T, D>*, tensor<T, D>> incoming;
         incoming.emplace(root.get(), seed);
-        std::vector<node<T>*> ready{root.get()};
+        std::vector<node<T, D>*> ready{root.get()};
 
         while (!ready.empty()) {
-            node<T>* n = ready.back();
+            node<T, D>* n = ready.back();
             ready.pop_back();
 
             // A node that no gradient reached is not applied, but it must still count down its
             // children below, or a child shared with another path never becomes ready.
             if (auto found = incoming.find(n); found != incoming.end()) {
-                tensor<T> grad = std::move(found->second);
+                tensor<T, D> grad = std::move(found->second);
                 incoming.erase(found);
 
-                grad_list<T> produced = n->apply(grad);
+                grad_list<T, D> produced = n->apply(grad);
                 for (std::size_t i = 0; i < n->next.size() && i < produced.size(); ++i) {
-                    node<T>* child = n->next[i].get();
+                    node<T, D>* child = n->next[i].get();
                     if (!child) continue;
                     if (produced[i]) {
                         auto slot = incoming.find(child);
@@ -72,7 +74,7 @@ namespace cognitive::autograd {
 
         // 3. Free the saved tensors unless the graph is kept for another pass.
         if (!retain_graph) {
-            for (node<T>* n : all) n->release();
+            for (node<T, D>* n : all) n->release();
         }
     }
 }

@@ -23,6 +23,7 @@
 #cmakedefine01 COGNITIVE_HAS_LAPACK
 #cmakedefine01 COGNITIVE_HAS_EIGEN
 #cmakedefine01 COGNITIVE_HAS_ONEDNN
+#cmakedefine01 COGNITIVE_HAS_OPENCL
 #cmakedefine01 COGNITIVE_HAS_VISION
 #cmakedefine01 COGNITIVE_HAS_LEARN
 #cmakedefine01 COGNITIVE_HAS_WAVE
@@ -32,6 +33,7 @@ namespace cognitive::config {
     inline constexpr bool has_lapack = COGNITIVE_HAS_LAPACK != 0;
     inline constexpr bool has_eigen  = COGNITIVE_HAS_EIGEN  != 0;
     inline constexpr bool has_onednn = COGNITIVE_HAS_ONEDNN != 0;
+    inline constexpr bool has_opencl = COGNITIVE_HAS_OPENCL != 0;
     inline constexpr bool has_vision = COGNITIVE_HAS_VISION != 0;
     inline constexpr bool has_wave   = COGNITIVE_HAS_WAVE   != 0;
 }
