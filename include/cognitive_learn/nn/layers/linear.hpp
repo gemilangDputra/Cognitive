@@ -25,8 +25,8 @@
 #include <vector>
 
 namespace cognitive::learn::nn {
-    template<class T>
-    class linear : public module<linear<T>, T> {
+    template<class T, device::kind V = device::kind::cpu>
+    class linear : public module<linear<T, V>, T, V> {
         public:
         /// @param in     number of input features
         /// @param out    number of output features
@@ -34,15 +34,14 @@ namespace cognitive::learn::nn {
         linear(std::size_t in, std::size_t out, batch_layout layout = batch_layout::columns)
             : in_(in),
               layout_(layout),
-              weight_(tensor<T>::randn({out, in}) * static_cast<T>(1.0 / std::sqrt(static_cast<double>(in)))),
-              bias_(layout == batch_layout::columns ? tensor<T>::zeros({out, 1}) : tensor<T>::zeros({out})) {
-            weight_.set_requires_grad(true);
-            bias_.set_requires_grad(true);
-        }
+              weight_(this->parameter(tensor<T>::randn({out, in})
+                                      * static_cast<T>(1.0 / std::sqrt(static_cast<double>(in))))),
+              bias_(this->parameter(layout == batch_layout::columns ? tensor<T>::zeros({out, 1})
+                                                                    : tensor<T>::zeros({out}))) {}
 
         /// `columns`: `x` is {in, batch}, the result {out, batch}.
         /// `batch_first`: `x` is {batch, in} (or {in}), the result {batch, out} (or {out}).
-        tensor<T> forward(const tensor<T>& x) {
+        tensor<T, V> forward(const tensor<T, V>& x) {
             if (layout_ == batch_layout::columns) {
                 if (x.shape()[0] != in_) log::raise<log::code::linear_features>("linear::forward()", in_, x.shape()[0]);
                 return weight_.matmul(x) + bias_;
@@ -54,7 +53,7 @@ namespace cognitive::learn::nn {
         }
 
         /// Appends the weight, then the bias.
-        void collect_parameters(std::vector<tensor<T>*>& out) {
+        void collect_parameters(std::vector<tensor<T, V>*>& out) {
             out.push_back(&weight_);
             out.push_back(&bias_);
         }
@@ -65,7 +64,7 @@ namespace cognitive::learn::nn {
         private:
         std::size_t in_;
         batch_layout layout_;
-        tensor<T> weight_;
-        tensor<T> bias_;
+        tensor<T, V> weight_;
+        tensor<T, V> bias_;
     };
 }

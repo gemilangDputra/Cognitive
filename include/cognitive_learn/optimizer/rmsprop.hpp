@@ -47,10 +47,11 @@ namespace cognitive::learn::optimizer {
     /**
      * @brief RMSprop optimizer over a set of parameter tensors.
      * @tparam T element type of the parameters.
+     * @tparam D device of the parameters, `device::kind::opencl` for OpenCL tensors.
      */
-    template<typename T>
-    class rmsprop : public optimizer_base<rmsprop<T>, T, rmsprop_config<T>> {
-        using base = optimizer_base<rmsprop<T>, T, rmsprop_config<T>>;
+    template<typename T, device::kind D = device::kind::cpu>
+    class rmsprop : public optimizer_base<rmsprop<T, D>, T, rmsprop_config<T>, D> {
+        using base = optimizer_base<rmsprop<T, D>, T, rmsprop_config<T>, D>;
 
         public:
         /// @param config hyperparameters, copied and checked.
@@ -74,14 +75,14 @@ namespace cognitive::learn::optimizer {
         }
 
         /// The state tensors of parameter `k`: its squared-gradient average `square_avg`. Used by `save`.
-        std::vector<state_slot<T>> export_state(std::size_t k) const {
-            std::vector<state_slot<T>> slots;
-            slots.push_back(state_slot<T>{"square_avg", square_avg_[k]});
+        std::vector<state_slot<T, D>> export_state(std::size_t k) const {
+            std::vector<state_slot<T, D>> slots;
+            slots.push_back(state_slot<T, D>{"square_avg", square_avg_[k]});
             return slots;
         }
 
         /// Checks `slots` against the parameters, then replaces the state. Used by `load`.
-        void import_state(const rmsprop_config<T>& config, std::vector<std::vector<state_slot<T>>>& slots, std::string_view source) {
+        void import_state(const rmsprop_config<T>& config, std::vector<std::vector<state_slot<T, D>>>& slots, std::string_view source) {
             check(config);
             for (std::size_t k = 0; k < this->params_.size(); ++k) {
                 base::expect_slots(slots[k], {"square_avg"}, k, source);
@@ -94,9 +95,9 @@ namespace cognitive::learn::optimizer {
          * @brief Registers a parameter and allocates its zero squared-gradient average.
          * @param param parameter tensor, usually one with `requires_grad`.
          */
-        void add_param(tensor<T>& param) {
+        void add_param(tensor<T, D>& param) {
             base::add_param(param);
-            square_avg_.push_back(tensor<T>::zeros(param.shape()));
+            square_avg_.push_back(tensor<T, D>::zeros(param.shape()));
         }
 
         /**
@@ -115,18 +116,18 @@ namespace cognitive::learn::optimizer {
             const T eps = this->config_.eps;
 
             for (std::size_t k = 0; k < this->params_.size(); ++k) {
-                tensor<T>& p = *this->params_[k];
+                tensor<T, D>& p = *this->params_[k];
                 if (!p.grad()) continue;
-                tensor<T> g = this->clipped(*p.grad());
+                tensor<T, D> g = this->clipped(*p.grad());
                 if (wd != T{0}) g = g + p * wd;
-                tensor<T>& s = square_avg_[k];
+                tensor<T, D>& s = square_avg_[k];
 
                 // s = alpha * s + (1 - alpha) * g^2
                 s *= alpha;
                 s += (g * g) * (T{1} - alpha);
 
                 // p = p - lr * g / (sqrt(s) + eps)
-                tensor<T> denom = s.sqrt();
+                tensor<T, D> denom = s.sqrt();
                 denom += eps;
                 p -= (g / denom) * lr;
             }
@@ -140,6 +141,6 @@ namespace cognitive::learn::optimizer {
         }
 
         /// Moving average of g^2 per parameter, same index as `params_`.
-        std::vector<tensor<T>> square_avg_;
+        std::vector<tensor<T, D>> square_avg_;
     };
 }

@@ -45,3 +45,19 @@ namespace cognitive::learn::activation {
                                                 [](const T&, const T& y) { return static_cast<T>(T{1} - y * y); });
     }
 }
+
+namespace cognitive::learn::activation {
+    /// OpenCL form. The backend argument is ignored.
+    template<backend::selector B = backend::automatic, typename T> requires properties::can_float_math<T>
+    tensor<T, device::kind::opencl> tanh(const tensor<T, device::kind::opencl>& a) {
+        tensor<T, device::kind::opencl> out = a.detach().tanh();
+        if (autograd::needs_graph(a)) {
+            autograd::record(out, "Tanh", std::array{&a}, {nullptr, &out}, [x = a.detach(), y = out.detach()](const tensor<T, device::kind::opencl>& g) {
+                autograd::grad_list<T, device::kind::opencl> r;
+                r.emplace_back(g * (T{1} - y * y));
+                return r;
+            });
+        }
+        return out;
+    }
+}

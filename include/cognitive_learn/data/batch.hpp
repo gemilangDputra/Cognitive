@@ -13,6 +13,7 @@
 #include <cognitive/log/report.hpp>             // log::raise
 #include <cognitive/ops/functional.hpp>         // stack
 #include <cognitive/tensor/tensor.hpp>
+#include <cognitive/tensor/tensor_opencl.hpp>   // empty without OpenCL
 #include <cognitive_learn/data/layout.hpp>
 #include <cognitive_learn/data/mini_batch.hpp>
 #include <cognitive_learn/data/sample.hpp>
@@ -75,6 +76,13 @@ namespace cognitive::learn::data {
             targets.push_back(samples[order[j]].target);
         }
         return mini_batch<T>{cognitive::stack(inputs, 0), cognitive::stack(targets, 0)};
+    }
+
+    /// The same batch on device `D` (the batch itself when it is there already).
+    template<device::kind D, class T, device::kind S>
+    mini_batch<T, D> to_device(const mini_batch<T, S>& b) {
+        if constexpr (D == S) return b;
+        else return {b.input.template to<D>(), b.target.template to<D>()};
     }
 
     /// Stacks all of `samples`, in their order.

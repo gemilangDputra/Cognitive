@@ -20,16 +20,15 @@
 #include <vector>
 
 namespace cognitive::learn::nn {
-    template<class T>
-    class dropout : public module<dropout<T>, T> {
+    template<class T, device::kind V = device::kind::cpu>
+    class dropout : public stateless_module<dropout<T, V>, T, V> {
         public:
         /// @param p probability of zeroing an element, in [0, 1]
         explicit dropout(double p = 0.5) : p_(p) {
             if (!(p >= 0.0 && p <= 1.0)) log::raise<log::code::dropout_probability>("dropout()", p);
         }
 
-        tensor<T> forward(const tensor<T>& x) { return functional::dropout(x, p_, this->training()); }
-        void collect_parameters(std::vector<tensor<T>*>&) {}
+        tensor<T, V> forward(const tensor<T, V>& x) { return functional::dropout(x, p_, this->training()); }
 
         double p() const noexcept { return p_; }
 

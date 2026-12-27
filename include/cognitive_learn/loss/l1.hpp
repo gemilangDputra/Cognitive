@@ -12,8 +12,8 @@
 #include <cognitive_learn/module.hpp>
 
 namespace cognitive::learn::loss {
-    template<typename T>
-    tensor<T> l1(const tensor<T>& prediction, const tensor<T>& target, reduction how = reduction::mean) {
+    template<typename T, device::kind D = device::kind::cpu>
+    tensor<T, D> l1(const tensor<T, D>& prediction, const tensor<T, D>& target, reduction how = reduction::mean) {
         if (prediction.shape() != target.shape()) {
             log::raise<log::code::loss_shape_mismatch>("l1()", cognitive::shape_text(prediction.shape()),
                                                        cognitive::shape_text(target.shape()));

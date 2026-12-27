@@ -36,35 +36,35 @@
 
 namespace cognitive::learn::functional {
 
-    template<backend::selector B = backend::automatic, typename T>
-    tensor<T> scaled_dot_product_attention(const tensor<T>& q, const tensor<T>& k, const tensor<T>& v,
+    template<backend::selector B = backend::automatic, typename T, device::kind D = device::kind::cpu>
+    tensor<T, D> scaled_dot_product_attention(const tensor<T, D>& q, const tensor<T, D>& k, const tensor<T, D>& v,
                                            const attention_options& opt = {}) {
         return detail::attend<B, T>(q, k, v, nullptr, opt);
     }
 
-    template<backend::selector B = backend::automatic, typename T>
-    tensor<T> scaled_dot_product_attention(const tensor<T>& q, const tensor<T>& k, const tensor<T>& v,
-                                           const tensor<T>& mask, const attention_options& opt = {}) {
+    template<backend::selector B = backend::automatic, typename T, device::kind D = device::kind::cpu>
+    tensor<T, D> scaled_dot_product_attention(const tensor<T, D>& q, const tensor<T, D>& k, const tensor<T, D>& v,
+                                           const tensor<T, D>& mask, const attention_options& opt = {}) {
         return detail::attend<B, T>(q, k, v, &mask, opt);
     }
 
     /// Attention of a sequence to itself, without projections.
-    template<backend::selector B = backend::automatic, typename T>
-    tensor<T> self_attention(const tensor<T>& x, const attention_options& opt = {}) {
+    template<backend::selector B = backend::automatic, typename T, device::kind D = device::kind::cpu>
+    tensor<T, D> self_attention(const tensor<T, D>& x, const attention_options& opt = {}) {
         return detail::attend<B, T>(x, x, x, nullptr, opt);
     }
 
     /// Attention of `x` to `context`, without projections.
-    template<backend::selector B = backend::automatic, typename T>
-    tensor<T> cross_attention(const tensor<T>& x, const tensor<T>& context, const attention_options& opt = {}) {
+    template<backend::selector B = backend::automatic, typename T, device::kind D = device::kind::cpu>
+    tensor<T, D> cross_attention(const tensor<T, D>& x, const tensor<T, D>& context, const attention_options& opt = {}) {
         return detail::attend<B, T>(x, context, context, nullptr, opt);
     }
 
     /// Projections of multi-head attention: weights {out, in} as in `nn::linear`, optional biases {out}.
-    template<typename T>
+    template<typename T, device::kind D = device::kind::cpu>
     struct attention_weights {
-        tensor<T> q, k, v, out;
-        std::optional<tensor<T>> q_bias{}, k_bias{}, v_bias{}, out_bias{};
+        tensor<T, D> q, k, v, out;
+        std::optional<tensor<T, D>> q_bias{}, k_bias{}, v_bias{}, out_bias{};
     };
 
 
@@ -72,10 +72,10 @@ namespace cognitive::learn::functional {
      * @brief Multi-head attention: query {N, L, E} or {L, E}; key and value with S steps.
      * The width of `w.q` (its rows) must divide by `num_heads`. `mask` broadcasts to {N, heads, L, S}.
      */
-    template<backend::selector B = backend::automatic, typename T>
-    tensor<T> multi_head_attention(const tensor<T>& query, const tensor<T>& key, const tensor<T>& value,
-                                   std::size_t num_heads, const attention_weights<T>& w,
-                                   const multi_head_options& opt = {}, const tensor<T>* mask = nullptr) {
+    template<backend::selector B = backend::automatic, typename T, device::kind D = device::kind::cpu>
+    tensor<T, D> multi_head_attention(const tensor<T, D>& query, const tensor<T, D>& key, const tensor<T, D>& value,
+                                   std::size_t num_heads, const attention_weights<T, D>& w,
+                                   const multi_head_options& opt = {}, const std::type_identity_t<tensor<T, D>>* mask = nullptr) {
         constexpr const char* where = "multi_head_attention()";
         const bool batched = query.ndim() == 3;
         if ((query.ndim() != 2 && !batched) || key.ndim() != query.ndim() || value.ndim() != query.ndim()) {
@@ -85,22 +85,22 @@ namespace cognitive::learn::functional {
         if (num_heads == 0 || width % num_heads != 0 || w.v.shape()[0] % num_heads != 0) {
             log::raise<log::code::attention_heads>(where, width, num_heads);
         }
-        const auto batch = [&](const tensor<T>& t) { return batched ? t : t.unsqueeze(0); };
-        tensor<T> q = detail::split_heads(detail::project(batch(query), w.q, w.q_bias), num_heads);
-        tensor<T> k = detail::split_heads(detail::project(batch(key), w.k, w.k_bias), num_heads);
-        const tensor<T> v = detail::split_heads(detail::project(batch(value), w.v, w.v_bias), num_heads);
+        const auto batch = [&](const tensor<T, D>& t) { return batched ? t : t.unsqueeze(0); };
+        tensor<T, D> q = detail::split_heads(detail::project(batch(query), w.q, w.q_bias), num_heads);
+        tensor<T, D> k = detail::split_heads(detail::project(batch(key), w.k, w.k_bias), num_heads);
+        const tensor<T, D> v = detail::split_heads(detail::project(batch(value), w.v, w.v_bias), num_heads);
         if (opt.rotary) {
             q = rotary_embedding(q, opt.rotary_offset);
             k = rotary_embedding(k, opt.rotary_offset);
         }
-        const tensor<T> heads = detail::attend<B, T>(q, k, v, mask, opt.attention);
+        const tensor<T, D> heads = detail::attend<B, T>(q, k, v, mask, opt.attention);
         const std::vector<std::ptrdiff_t> order{0, 2, 1, 3};
-        const tensor<T> merged = heads.permute(std::span<const std::ptrdiff_t>(order))
+        const tensor<T, D> merged = heads.permute(std::span<const std::ptrdiff_t>(order))
                                      .copy()      // reshape needs contiguous data
                                      .reshape({static_cast<std::ptrdiff_t>(heads.shape()[0]),
                                                static_cast<std::ptrdiff_t>(heads.shape()[2]),
                                                static_cast<std::ptrdiff_t>(heads.shape()[1] * heads.shape()[3])});
-        const tensor<T> out = detail::project(merged, w.out, w.out_bias);
+        const tensor<T, D> out = detail::project(merged, w.out, w.out_bias);
         return batched ? out : out.squeeze(0);
     }
 }

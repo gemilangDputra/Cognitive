@@ -26,8 +26,8 @@
 #include <vector>
 
 namespace cognitive::learn::nn {
-    template<class T>
-    class batch_norm : public module<batch_norm<T>, T> {
+    template<class T, device::kind V = device::kind::cpu>
+    class batch_norm : public module<batch_norm<T, V>, T, V> {
         public:
         /// @param num_features number of channels
         /// @param eps          added to the variance for stability, 0 or more
@@ -37,18 +37,17 @@ namespace cognitive::learn::nn {
         explicit batch_norm(std::size_t num_features, double eps = 1e-5, double momentum = 0.1, bool affine = true,
                             batch_layout layout = batch_layout::columns)
             : features_(num_features), eps_(eps), momentum_(momentum), affine_(affine), layout_(layout),
-              running_mean_(tensor<T>::zeros({num_features})), running_var_(tensor<T>::ones({num_features})) {
+              running_mean_(this->buffer(tensor<T>::zeros({num_features}))),
+              running_var_(this->buffer(tensor<T>::ones({num_features}))) {
             if (!(eps >= 0.0)) log::raise<log::code::norm_eps>("batch_norm()", eps);
             if (!(momentum >= 0.0 && momentum <= 1.0)) log::raise<log::code::norm_momentum>("batch_norm()", momentum);
             if (affine_) {
-                weight_ = tensor<T>::ones({num_features});
-                bias_ = tensor<T>::zeros({num_features});
-                weight_.set_requires_grad(true);
-                bias_.set_requires_grad(true);
+                weight_ = this->parameter(tensor<T>::ones({num_features}));
+                bias_ = this->parameter(tensor<T>::zeros({num_features}));
             }
         }
 
-        tensor<T> forward(const tensor<T>& x) {
+        tensor<T, V> forward(const tensor<T, V>& x) {
             const std::ptrdiff_t channel_dim = layout_ == batch_layout::columns ? 0 : 1;
             if (x.ndim() >= 2 && x.shape()[static_cast<std::size_t>(channel_dim)] != features_) {
                 log::raise<log::code::batch_norm_channels>("batch_norm::forward()", features_, channel_dim,
@@ -62,7 +61,7 @@ namespace cognitive::learn::nn {
         }
 
         /// Appends the weight, then the bias (nothing without `affine`). The running statistics are not parameters.
-        void collect_parameters(std::vector<tensor<T>*>& out) {
+        void collect_parameters(std::vector<tensor<T, V>*>& out) {
             if (!affine_) return;
             out.push_back(&weight_);
             out.push_back(&bias_);
@@ -73,8 +72,8 @@ namespace cognitive::learn::nn {
         double momentum() const noexcept { return momentum_; }
         bool affine() const noexcept { return affine_; }
         batch_layout layout() const noexcept { return layout_; }
-        const tensor<T>& running_mean() const noexcept { return running_mean_; }
-        const tensor<T>& running_var() const noexcept { return running_var_; }
+        const tensor<T, V>& running_mean() const noexcept { return running_mean_; }
+        const tensor<T, V>& running_var() const noexcept { return running_var_; }
 
         private:
         std::size_t features_;
@@ -82,9 +81,9 @@ namespace cognitive::learn::nn {
         double momentum_;
         bool affine_;
         batch_layout layout_;
-        tensor<T> running_mean_;
-        tensor<T> running_var_;
-        tensor<T> weight_ = tensor<T>::zeros({0});
-        tensor<T> bias_ = tensor<T>::zeros({0});
+        tensor<T, V> running_mean_;
+        tensor<T, V> running_var_;
+        tensor<T, V> weight_ = tensor<T, V>::zeros({0});
+        tensor<T, V> bias_ = tensor<T, V>::zeros({0});
     };
 }

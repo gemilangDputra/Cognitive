@@ -18,14 +18,13 @@
 #include <vector>
 
 namespace cognitive::learn::nn {
-    template<class T>
-    class softmax : public module<softmax<T>, T> {
+    template<class T, device::kind V = device::kind::cpu>
+    class softmax : public stateless_module<softmax<T, V>, T, V> {
         public:
         /// @param dim dimension to normalize over; negative counts from the end.
         explicit softmax(std::ptrdiff_t dim = -1) : dim_(dim) {}
 
-        tensor<T> forward(const tensor<T>& x) { return activation::softmax(x, dim_); }
-        void collect_parameters(std::vector<tensor<T>*>&) {}
+        tensor<T, V> forward(const tensor<T, V>& x) { return activation::softmax(x, dim_); }
 
         private:
         std::ptrdiff_t dim_;

@@ -18,6 +18,7 @@
  * Backend `B` is that of the attention (functional/attention.hpp).
  */
 
+#include <type_traits>
 #include <cstddef>
 #include <optional>
 #include <vector>
@@ -43,29 +44,29 @@ namespace cognitive::learn::functional {
     };
 
     /// Weights {out, in} and biases {out}, as `nn::linear` in batch-first layout.
-    template<class T>
+    template<class T, device::kind D = device::kind::cpu>
     struct feed_forward_weights {
-        tensor<T> weight1, bias1;      ///< {hidden, E}, {hidden}
-        tensor<T> weight2, bias2;      ///< {E, hidden}, {E}
+        tensor<T, D> weight1, bias1;      ///< {hidden, E}, {hidden}
+        tensor<T, D> weight2, bias2;      ///< {E, hidden}, {E}
     };
 
-    template<class T>
+    template<class T, device::kind D = device::kind::cpu>
     struct norm_weights {
-        tensor<T> weight, bias;        ///< {E}
+        tensor<T, D> weight, bias;        ///< {E}
     };
 
-    template<class T>
+    template<class T, device::kind D = device::kind::cpu>
     struct transformer_encoder_weights {
-        attention_weights<T> self_attention;
-        feed_forward_weights<T> feed_forward;
-        norm_weights<T> norm1, norm2;
+        attention_weights<T, D> self_attention;
+        feed_forward_weights<T, D> feed_forward;
+        norm_weights<T, D> norm1, norm2;
     };
 
-    template<class T>
+    template<class T, device::kind D = device::kind::cpu>
     struct transformer_decoder_weights {
-        attention_weights<T> self_attention, cross_attention;
-        feed_forward_weights<T> feed_forward;
-        norm_weights<T> norm1, norm2, norm3;
+        attention_weights<T, D> self_attention, cross_attention;
+        feed_forward_weights<T, D> feed_forward;
+        norm_weights<T, D> norm1, norm2, norm3;
     };
 
     struct transformer_decoder_options : transformer_options {
@@ -73,22 +74,22 @@ namespace cognitive::learn::functional {
     };
 
     namespace detail {
-        template<class T>
-        tensor<T> apply_norm(const tensor<T>& x, const norm_weights<T>& n, double eps) {
+        template<class T, device::kind D = device::kind::cpu>
+        tensor<T, D> apply_norm(const tensor<T, D>& x, const norm_weights<T, D>& n, double eps) {
             return functional::layer_norm(x, shape_t{x.shape().back()}, n.weight, n.bias, eps);
         }
 
-        template<class T>
-        tensor<T> feed_forward(const tensor<T>& x, const feed_forward_weights<T>& w, const transformer_options& o) {
-            tensor<T> h = x.matmul(w.weight1.transpose(0, 1)) + w.bias1;
+        template<class T, device::kind D = device::kind::cpu>
+        tensor<T, D> feed_forward(const tensor<T, D>& x, const feed_forward_weights<T, D>& w, const transformer_options& o) {
+            tensor<T, D> h = x.matmul(w.weight1.transpose(0, 1)) + w.bias1;
             h = o.activation == feed_forward_activation::gelu ? activation::gelu(h) : activation::relu(h);
             h = functional::dropout(h, o.dropout, o.training);
             return h.matmul(w.weight2.transpose(0, 1)) + w.bias2;
         }
 
         /// One sub-layer with its residual connection and norm, in either order.
-        template<class T, class Block>
-        tensor<T> sublayer(const tensor<T>& x, const norm_weights<T>& n, const transformer_options& o, Block&& block) {
+        template<class T, class Block, device::kind D = device::kind::cpu>
+        tensor<T, D> sublayer(const tensor<T, D>& x, const norm_weights<T, D>& n, const transformer_options& o, Block&& block) {
             if (o.norm_first) return x + functional::dropout(block(apply_norm(x, n, o.eps)), o.dropout, o.training);
             return apply_norm(x + functional::dropout(block(x), o.dropout, o.training), n, o.eps);
         }
@@ -102,71 +103,71 @@ namespace cognitive::learn::functional {
             return m;
         }
 
-        template<class T>
-        void check_sequence(const tensor<T>& x, const char* where) {
+        template<class T, device::kind D = device::kind::cpu>
+        void check_sequence(const tensor<T, D>& x, const char* where) {
             if (x.ndim() != 2 && x.ndim() != 3) {
                 log::raise<log::code::transformer_invalid>(where, "sequences need {N, L, E} or {L, E}");
             }
         }
     }
 
-    template<backend::selector B = backend::automatic, typename T>
-    tensor<T> transformer_encoder_layer(const tensor<T>& x, const transformer_encoder_weights<T>& w,
-                                        const transformer_options& opt = {}, const tensor<T>* mask = nullptr) {
+    template<backend::selector B = backend::automatic, typename T, device::kind D = device::kind::cpu>
+    tensor<T, D> transformer_encoder_layer(const tensor<T, D>& x, const transformer_encoder_weights<T, D>& w,
+                                        const transformer_options& opt = {}, const std::type_identity_t<tensor<T, D>>* mask = nullptr) {
         detail::check_sequence(x, "transformer_encoder_layer()");
-        tensor<T> y = detail::sublayer(x, w.norm1, opt, [&](const tensor<T>& h) {
+        tensor<T, D> y = detail::sublayer(x, w.norm1, opt, [&](const tensor<T, D>& h) {
             return multi_head_attention<B>(h, h, h, opt.num_heads, w.self_attention,
                                            detail::attention_of(opt, opt.causal, opt.rotary), mask);
         });
-        return detail::sublayer(y, w.norm2, opt, [&](const tensor<T>& h) {
+        return detail::sublayer(y, w.norm2, opt, [&](const tensor<T, D>& h) {
             return detail::feed_forward(h, w.feed_forward, opt);
         });
     }
 
     /// The layers in order; `final_norm` (usual with `norm_first`) is applied to the result when given.
-    template<backend::selector B = backend::automatic, typename T>
-    tensor<T> transformer_encoder(const tensor<T>& x, const std::vector<transformer_encoder_weights<T>>& layers,
-                                  const transformer_options& opt = {}, const tensor<T>* mask = nullptr,
-                                  const std::optional<norm_weights<T>>& final_norm = std::nullopt) {
+    template<backend::selector B = backend::automatic, typename T, device::kind D = device::kind::cpu>
+    tensor<T, D> transformer_encoder(const tensor<T, D>& x, const std::vector<transformer_encoder_weights<T, D>>& layers,
+                                  const transformer_options& opt = {}, const std::type_identity_t<tensor<T, D>>* mask = nullptr,
+                                  const std::type_identity_t<std::optional<norm_weights<T, D>>>& final_norm = std::nullopt) {
         detail::check_sequence(x, "transformer_encoder()");
-        tensor<T> y = x;
+        tensor<T, D> y = x;
         for (const auto& w : layers) y = transformer_encoder_layer<B>(y, w, opt, mask);
         if (final_norm) y = detail::apply_norm(y, *final_norm, opt.eps);
         return y;
     }
 
-    template<backend::selector B = backend::automatic, typename T>
-    tensor<T> transformer_decoder_layer(const tensor<T>& x, const tensor<T>& memory,
-                                        const transformer_decoder_weights<T>& w,
+    template<backend::selector B = backend::automatic, typename T, device::kind D = device::kind::cpu>
+    tensor<T, D> transformer_decoder_layer(const tensor<T, D>& x, const tensor<T, D>& memory,
+                                        const transformer_decoder_weights<T, D>& w,
                                         const transformer_decoder_options& opt = {},
-                                        const tensor<T>* target_mask = nullptr,
-                                        const tensor<T>* memory_mask = nullptr) {
+                                        const std::type_identity_t<tensor<T, D>>* target_mask = nullptr,
+                                        const std::type_identity_t<tensor<T, D>>* memory_mask = nullptr) {
         detail::check_sequence(x, "transformer_decoder_layer()");
         if (memory.ndim() != x.ndim()) {
             log::raise<log::code::transformer_invalid>("transformer_decoder_layer()",
                                                        "target and memory need the same number of dimensions");
         }
-        tensor<T> y = detail::sublayer(x, w.norm1, opt, [&](const tensor<T>& h) {
+        tensor<T, D> y = detail::sublayer(x, w.norm1, opt, [&](const tensor<T, D>& h) {
             return multi_head_attention<B>(h, h, h, opt.num_heads, w.self_attention,
                                            detail::attention_of(opt, opt.causal_target, opt.rotary), target_mask);
         });
-        y = detail::sublayer(y, w.norm2, opt, [&](const tensor<T>& h) {
+        y = detail::sublayer(y, w.norm2, opt, [&](const tensor<T, D>& h) {
             return multi_head_attention<B>(h, memory, memory, opt.num_heads, w.cross_attention,
                                            detail::attention_of(opt, false, false), memory_mask);
         });
-        return detail::sublayer(y, w.norm3, opt, [&](const tensor<T>& h) {
+        return detail::sublayer(y, w.norm3, opt, [&](const tensor<T, D>& h) {
             return detail::feed_forward(h, w.feed_forward, opt);
         });
     }
 
-    template<backend::selector B = backend::automatic, typename T>
-    tensor<T> transformer_decoder(const tensor<T>& x, const tensor<T>& memory,
-                                  const std::vector<transformer_decoder_weights<T>>& layers,
-                                  const transformer_decoder_options& opt = {}, const tensor<T>* target_mask = nullptr,
-                                  const tensor<T>* memory_mask = nullptr,
-                                  const std::optional<norm_weights<T>>& final_norm = std::nullopt) {
+    template<backend::selector B = backend::automatic, typename T, device::kind D = device::kind::cpu>
+    tensor<T, D> transformer_decoder(const tensor<T, D>& x, const tensor<T, D>& memory,
+                                  const std::vector<transformer_decoder_weights<T, D>>& layers,
+                                  const transformer_decoder_options& opt = {}, const std::type_identity_t<tensor<T, D>>* target_mask = nullptr,
+                                  const std::type_identity_t<tensor<T, D>>* memory_mask = nullptr,
+                                  const std::type_identity_t<std::optional<norm_weights<T, D>>>& final_norm = std::nullopt) {
         detail::check_sequence(x, "transformer_decoder()");
-        tensor<T> y = x;
+        tensor<T, D> y = x;
         for (const auto& w : layers) y = transformer_decoder_layer<B>(y, memory, w, opt, target_mask, memory_mask);
         if (final_norm) y = detail::apply_norm(y, *final_norm, opt.eps);
         return y;

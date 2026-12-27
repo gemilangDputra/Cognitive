@@ -25,8 +25,8 @@
 #include <vector>
 
 namespace cognitive::learn::nn {
-    template<class T>
-    class layer_norm : public module<layer_norm<T>, T> {
+    template<class T, device::kind V = device::kind::cpu>
+    class layer_norm : public module<layer_norm<T, V>, T, V> {
         public:
         /// @param normalized_shape the dimensions to normalize (one number for `columns`)
         /// @param eps              added to the variance for stability, 0 or more
@@ -41,10 +41,8 @@ namespace cognitive::learn::nn {
             }
             if (affine_) {
                 const shape_t parameter_shape = layout_ == batch_layout::columns ? shape_t{shape_[0], 1} : shape_;
-                weight_ = tensor<T>::ones(parameter_shape);
-                bias_ = tensor<T>::zeros(parameter_shape);
-                weight_.set_requires_grad(true);
-                bias_.set_requires_grad(true);
+                weight_ = this->parameter(tensor<T>::ones(parameter_shape));
+                bias_ = this->parameter(tensor<T>::zeros(parameter_shape));
             }
         }
 
@@ -53,7 +51,7 @@ namespace cognitive::learn::nn {
                             batch_layout layout = batch_layout::columns)
             : layer_norm(shape_t{features}, eps, affine, layout) {}
 
-        tensor<T> forward(const tensor<T>& x) {
+        tensor<T, V> forward(const tensor<T, V>& x) {
             if (layout_ == batch_layout::batch_first) {
                 if (affine_) return functional::layer_norm(x, shape_, weight_, bias_, eps_);
                 return functional::layer_norm(x, shape_, eps_);
@@ -65,7 +63,7 @@ namespace cognitive::learn::nn {
         }
 
         /// Appends the weight, then the bias (nothing without `affine`).
-        void collect_parameters(std::vector<tensor<T>*>& out) {
+        void collect_parameters(std::vector<tensor<T, V>*>& out) {
             if (!affine_) return;
             out.push_back(&weight_);
             out.push_back(&bias_);
@@ -81,7 +79,7 @@ namespace cognitive::learn::nn {
         double eps_;
         bool affine_;
         batch_layout layout_;
-        tensor<T> weight_ = tensor<T>::zeros({0});
-        tensor<T> bias_ = tensor<T>::zeros({0});
+        tensor<T, V> weight_ = tensor<T, V>::zeros({0});
+        tensor<T, V> bias_ = tensor<T, V>::zeros({0});
     };
 }

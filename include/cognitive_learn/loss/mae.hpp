@@ -25,8 +25,8 @@
 
 namespace cognitive::learn::loss {
     /// Mean absolute error between `prediction` and `target`, which must have the same shape.
-    template<typename T>
-    tensor<T> mae(const tensor<T>& prediction, const tensor<T>& target,
+    template<typename T, device::kind D = device::kind::cpu>
+    tensor<T, D> mae(const tensor<T, D>& prediction, const tensor<T, D>& target,
                   reduction how = reduction::mean) {
         if (prediction.shape() != target.shape()) {
             log::raise<log::code::loss_shape_mismatch>("mae()",
@@ -34,7 +34,7 @@ namespace cognitive::learn::loss {
                                                        cognitive::shape_text(target.shape()));
         }
 
-        const tensor<T> absolute = (prediction - target).abs();
+        const tensor<T, D> absolute = (prediction - target).abs();
         return detail::apply_reduction(absolute, how, "mae");
     }
 }

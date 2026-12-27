@@ -11,13 +11,12 @@
 #include <vector>
 
 namespace cognitive::learn::nn {
-    template<class T>
-    class global_avg_pool : public module<global_avg_pool<T>, T> {
+    template<class T, device::kind V = device::kind::cpu>
+    class global_avg_pool : public stateless_module<global_avg_pool<T, V>, T, V> {
         public:
         explicit global_avg_pool(bool keepdim = false) : keepdim_(keepdim) {}
 
-        tensor<T> forward(const tensor<T>& x) { return functional::global_avg_pool(x, keepdim_); }
-        void collect_parameters(std::vector<tensor<T>*>&) {}
+        tensor<T, V> forward(const tensor<T, V>& x) { return functional::global_avg_pool(x, keepdim_); }
 
         private:
         bool keepdim_;

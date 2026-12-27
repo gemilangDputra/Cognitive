@@ -39,11 +39,11 @@
 #include <cognitive/tensor/core.hpp>
 
 namespace cognitive {
-    template<class T>
+    template<class T, device::kind V = device::kind::cpu>
     struct rnn_layer_result {
-        tensor<T> output;   ///< {steps, batch, hidden}
-        tensor<T> hidden;   ///< {batch, hidden} after the last step read
-        tensor<T> cell;     ///< LSTM cell state {batch, hidden}; empty {0} for the other cells
+        tensor<T, V> output;   ///< {steps, batch, hidden}
+        tensor<T, V> hidden;   ///< {batch, hidden} after the last step read
+        tensor<T, V> cell;     ///< LSTM cell state {batch, hidden}; empty {0} for the other cells
     };
 
     /**
@@ -198,3 +198,5 @@ namespace cognitive {
         return result;
     }
 }
+
+#include <cognitive_learn/kernel/opencl/rnn.hpp>

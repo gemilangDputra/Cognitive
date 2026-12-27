@@ -16,8 +16,8 @@
 #include <cognitive_learn/module.hpp>
 
 namespace cognitive::learn::functional {
-    template<typename T>
-    tensor<T> flatten(const tensor<T>& x, std::ptrdiff_t start_dim = 0, std::ptrdiff_t end_dim = -1) {
+    template<typename T, device::kind D = device::kind::cpu>
+    tensor<T, D> flatten(const tensor<T, D>& x, std::ptrdiff_t start_dim = 0, std::ptrdiff_t end_dim = -1) {
         return x.flatten(start_dim, end_dim);
     }
 }

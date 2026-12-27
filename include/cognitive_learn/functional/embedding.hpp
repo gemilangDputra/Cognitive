@@ -24,6 +24,8 @@
 #include <type_traits>
 #include <vector>
 
+#include <cognitive_learn/device_checks.hpp>
+#include <cognitive_learn/text/token_id.hpp>
 #include <cognitive_learn/kernel/native/embedding_native.hpp>
 #include <cognitive/autograd/record.hpp>
 #include <cognitive/log/report.hpp>
@@ -33,6 +35,7 @@
 #include <cognitive/tensor/core.hpp>
 #include <cognitive_learn/module.hpp>
 #include <cognitive_learn/kernel/impl/embedding.hpp>
+#include <cognitive_learn/kernel/opencl/rows.hpp>
 
 namespace cognitive::learn::functional {
 
@@ -91,3 +94,59 @@ namespace cognitive::learn::functional {
         return out;
     }
 }
+
+#if COGNITIVE_HAS_OPENCL
+namespace cognitive::learn::functional {
+    /**
+     * @brief OpenCL form: `ids` and `weight` are both on the device.
+     * With device checks off, a bad id gives a row of NaN and takes no gradient.
+     */
+    template<class I, class T>
+        requires (detail::embedding_id<I> && properties::can_float_math<T>)
+    tensor<T, device::kind::opencl> embedding(const tensor<I, device::kind::opencl>& ids,
+                                             const tensor<T, device::kind::opencl>& weight,
+                                             std::optional<std::size_t> padding_idx = std::nullopt) {
+        using G = tensor<T, device::kind::opencl>;
+        // Dependent on `T`, so this header does not need the OpenCL tensor until it is used.
+        using Ids = tensor<std::conditional_t<std::is_void_v<T>, T, std::int64_t>, device::kind::opencl>;
+        if (weight.ndim() != 2) log::raise<log::code::embedding_weight>("embedding()", shape_text(weight.shape()));
+        const std::size_t rows = weight.shape()[0];
+        const std::size_t dim = weight.shape()[1];
+        if (padding_idx && *padding_idx >= rows) {
+            log::raise<log::code::embedding_index>("embedding()", static_cast<unsigned long long>(*padding_idx), rows);
+        }
+        shape_t out_shape = ids.shape();
+        out_shape.push_back(dim);
+        if (ids.size() == 0 || dim == 0) return G::zeros(out_shape);
+
+        const auto given = ids.detach().copy();
+        Ids picked = given.template astype<std::int64_t>().reshape({static_cast<std::ptrdiff_t>(ids.size())});
+        if constexpr (std::is_floating_point_v<I>) {
+            // A fraction or NaN becomes row -1, which does not exist.
+            const Ids whole = (picked.reshape(std::span<const std::ptrdiff_t>(
+                std::vector<std::ptrdiff_t>(ids.shape().begin(), ids.shape().end()))).template astype<I>() == given)
+                .template astype<std::int64_t>().reshape({static_cast<std::ptrdiff_t>(ids.size())});
+            picked = picked * whole + (whole - std::int64_t{1});
+        }
+        if constexpr (cognitive::learn::config::device_checks) {
+            if (!((picked >= std::int64_t{0}) && (picked < static_cast<std::int64_t>(rows))).all()) {
+                const auto host = cognitive::learn::text::read_flat(given.to_host());
+                for (const I& v : host) (void)detail::embedding_row(v, rows);   // names the bad id
+            }
+        }
+        G out = cognitive::learn::cl_ops::take_rows(weight.detach(), picked).reshape(std::span<const std::ptrdiff_t>(
+            std::vector<std::ptrdiff_t>(out_shape.begin(), out_shape.end())));
+
+        if (autograd::needs_graph(weight)) {
+            const std::int64_t skip = padding_idx ? static_cast<std::int64_t>(*padding_idx) : -1;
+            autograd::record(out, "Embedding", std::array{&weight}, [picked, rows, dim, skip](const G& g) {
+                autograd::grad_list<T, device::kind::opencl> r;
+                r.emplace_back(cognitive::learn::cl_ops::add_rows(picked, g.copy().reshape({static_cast<std::ptrdiff_t>(picked.size()),
+                                                                     static_cast<std::ptrdiff_t>(dim)}), rows, skip));
+                return r;
+            });
+        }
+        return out;
+    }
+}
+#endif

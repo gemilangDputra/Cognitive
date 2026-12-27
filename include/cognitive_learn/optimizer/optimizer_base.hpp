@@ -22,11 +22,14 @@
  *
  *     static constexpr std::string_view kind = "sgd";                 // name written into the file
  *     template<class F> static void visit_config(Config&, F&&);       // f("learning_rate", cfg.learning_rate) ...
- *     std::vector<state_slot<T>> export_state(std::size_t k) const;   // the state tensors of parameter k
- *     void import_state(const Config&, std::vector<std::vector<state_slot<T>>>&, std::string_view source);
+ *     std::vector<state_slot<T, D>> export_state(std::size_t k) const;   // the state tensors of parameter k
+ *     void import_state(const Config&, std::vector<std::vector<state_slot<T, D>>>&, std::string_view source);
  *                                                                      // checks them, then replaces the state
  */
 
+#include <optional>
+#include <span>
+#include <cognitive_learn/device_checks.hpp>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -57,10 +60,10 @@
 
 namespace cognitive::learn::optimizer {
     /// One named state tensor of one parameter, such as the `m` of Adam. What is saved in a `.copt` file.
-    template<typename T>
+    template<typename T, device::kind D = device::kind::cpu>
     struct state_slot {
         std::string name;
-        tensor<T> value;
+        tensor<T, D> value;
     };
 
     /**
@@ -68,14 +71,17 @@ namespace cognitive::learn::optimizer {
      * @tparam Derived the optimizer class itself (CRTP).
      * @tparam T       element type of the parameters.
      * @tparam Config  config type, must satisfy `optimizer_config_like`.
+     * @tparam D       device of the parameters and of the state.
      */
-    template<typename Derived, typename T, typename Config>
+    template<typename Derived, typename T, typename Config, device::kind D = device::kind::cpu>
     class optimizer_base {
         public:
         /// Element type of the parameters (checked by `optimizer_like`).
         using value_type = T;
         /// Config type this optimizer is built from (checked by `optimizer_like`).
         using config_type = Config;
+        /// Device of the parameters and of the state tensors.
+        static constexpr device::kind device_kind = D;
 
         /// @param config hyperparameters, copied.
         explicit optimizer_base(const Config& config) : config_(config) {
@@ -87,13 +93,13 @@ namespace cognitive::learn::optimizer {
          * @brief Registers a parameter to update.
          * @param param parameter tensor. The optimizer keeps a pointer, so it must outlive the optimizer.
          */
-        void add_param(tensor<T>& param) {
+        void add_param(tensor<T, D>& param) {
             params_.push_back(&param);
         }
 
         /// Clears the gradient of every registered parameter.
         void zero_grad() {
-            for (tensor<T>* p : params_) p->zero_grad();
+            for (tensor<T, D>* p : params_) p->zero_grad();
         }
 
         /// Scales all gradients together so their global L2 norm is at most `max_norm`.
@@ -150,20 +156,20 @@ namespace cognitive::learn::optimizer {
 
         protected:
         /// The slot `name` of `slots`, or null.
-        static const tensor<T>* find_slot(const std::vector<state_slot<T>>& slots, std::string_view name) {
-            for (const state_slot<T>& s : slots) {
+        static const tensor<T, D>* find_slot(const std::vector<state_slot<T, D>>& slots, std::string_view name) {
+            for (const state_slot<T, D>& s : slots) {
                 if (s.name == name) return &s.value;
             }
             return nullptr;
         }
 
         /// The slot `name` of `slots`. Call `expect_slots` first.
-        static const tensor<T>& slot(const std::vector<state_slot<T>>& slots, std::string_view name) {
+        static const tensor<T, D>& slot(const std::vector<state_slot<T, D>>& slots, std::string_view name) {
             return *find_slot(slots, name);
         }
 
         /// Checks that the slots of parameter `k` are exactly `names`, each once, in any order (`io_mismatch` otherwise).
-        static void expect_slots(const std::vector<state_slot<T>>& slots, std::initializer_list<std::string_view> names,
+        static void expect_slots(const std::vector<state_slot<T, D>>& slots, std::initializer_list<std::string_view> names,
                                  std::size_t k, std::string_view source) {
             bool ok = slots.size() == names.size();
             for (std::string_view n : names) ok = ok && find_slot(slots, n) != nullptr;
@@ -171,13 +177,13 @@ namespace cognitive::learn::optimizer {
             std::string expected;
             for (std::string_view n : names) expected += (expected.empty() ? "" : ", ") + std::string(n);
             std::string got;
-            for (const state_slot<T>& s : slots) got += (got.empty() ? "" : ", ") + s.name;
+            for (const state_slot<T, D>& s : slots) got += (got.empty() ? "" : ", ") + s.name;
             log::raise<log::code::io_mismatch>("optimizer::load()", source,
                                                fmt::format("parameter {} has the state [{}], but this optimizer keeps [{}]", k, got, expected));
         }
 
         /// Checks that the state tensor `name` of parameter `k` has `shape` (`io_mismatch` otherwise).
-        static void expect_shape(const tensor<T>& value, const shape_t& shape, std::string_view name, std::size_t k,
+        static void expect_shape(const tensor<T, D>& value, const shape_t& shape, std::string_view name, std::size_t k,
                                  std::string_view source) {
             if (value.shape() == shape) return;
             log::raise<log::code::io_mismatch>("optimizer::load()", source,
@@ -188,18 +194,29 @@ namespace cognitive::learn::optimizer {
         /// Call once at the start of `step()`. False means the step must be skipped.
         bool prepare_clip() {
             clip_scale_ = 1.0L;
+            device_scale_.reset();
             if (clip_mode_ != clip_mode::norm) return true;
+            if constexpr (D != device::kind::cpu && !cognitive::learn::config::device_checks) {
+                clip_on_device();
+                return true;
+            }
             long double total = 0.0L;
-            for (tensor<T>* p : params_) {
+            for (tensor<T, D>* p : params_) {
                 if (!p->grad()) continue;
-                const tensor<T> g = *p->grad();
+                const tensor<T, D> g = *p->grad();
                 if (g.size() == 0) continue;
-                const auto access = g.request_read();
-                const T* data = access.data();
-                cognitive::detail::for_each_offset(g.shape(), [&](std::size_t at) {
-                    const auto x = static_cast<long double>(data[at]);
-                    total += x * x;
-                }, cognitive::detail::operand{&g.stride(), g.offset()});
+                if constexpr (D == device::kind::cpu) {
+                    const auto access = g.request_read();
+                    const T* data = access.data();
+                    cognitive::detail::for_each_offset(g.shape(), [&](std::size_t at) {
+                        const auto x = static_cast<long double>(data[at]);
+                        total += x * x;
+                    }, cognitive::detail::operand{&g.stride(), g.offset()});
+                } else {
+                    // Reduced on the device; only one number comes back (this waits).
+                    const auto n = static_cast<long double>(g.norm().item());
+                    total += n * n;
+                }
             }
             const long double norm = std::sqrt(total);
             if (!std::isfinite(norm)) {
@@ -211,9 +228,24 @@ namespace cognitive::learn::optimizer {
             return true;
         }
 
+        /// Norm clipping without reading anything back. A non-finite norm is not detected.
+        void clip_on_device() {
+            std::vector<tensor<T, D>> norms;
+            for (tensor<T, D>* p : params_) {
+                if (!p->grad()) continue;
+                const tensor<T, D> g = *p->grad();
+                if (g.size() != 0) norms.push_back(g.norm());
+            }
+            if (norms.empty()) return;
+            const tensor<T, D> total = norms.front().stack(std::span<const tensor<T, D>>(norms).subspan(1)).norm();
+            // min(limit / total, 1); a zero norm gives 1.
+            device_scale_ = (tensor<T, D>::full(shape_t{}, clip_limit_) / total).clamp(T{0}, T{1});
+        }
+
         /// The gradient `g` after clipping. `g` itself is left unchanged.
-        tensor<T> clipped(const tensor<T>& g) const {
-            if (clip_mode_ == clip_mode::value) return cognitive::clamp(g, T{0} - clip_limit_, clip_limit_);
+        tensor<T, D> clipped(const tensor<T, D>& g) const {
+            if (clip_mode_ == clip_mode::value) return g.clamp(T{0} - clip_limit_, clip_limit_);
+            if (device_scale_) return g * *device_scale_;
             if (clip_scale_ < 1.0L) return g * static_cast<T>(clip_scale_);
             return g;
         }
@@ -232,7 +264,7 @@ namespace cognitive::learn::optimizer {
         /// Hyperparameters, copied at construction.
         Config config_;
         /// Non-owning pointers to the registered parameters, in registration order.
-        std::vector<tensor<T>*> params_;
+        std::vector<tensor<T, D>*> params_;
 
         private:
         enum class clip_mode { none, norm, value };
@@ -246,6 +278,8 @@ namespace cognitive::learn::optimizer {
         clip_mode clip_mode_ = clip_mode::none;
         T clip_limit_ = T{0};
         long double clip_scale_ = 1.0L;
+        /// The norm clipping factor as a device value, when it is not read back.
+        std::optional<tensor<T, D>> device_scale_;
 
         void write_state(std::ostream& os, std::string_view source) const {
             static_assert(io::serializable<T>, "save needs an element type with an io::codec (see cognitive/io/codec.hpp)");
@@ -266,11 +300,15 @@ namespace cognitive::learn::optimizer {
             write_copt_header(os, info, source);
 
             for (std::size_t k = 0; k < params_.size(); ++k) {
-                const std::vector<state_slot<T>> slots = self.export_state(k);
+                const std::vector<state_slot<T, D>> slots = self.export_state(k);
                 write_piece(os, source, [&](io::writer& out) { out.put<std::uint32_t>(static_cast<std::uint32_t>(slots.size())); });
-                for (const state_slot<T>& s : slots) {
+                for (const state_slot<T, D>& s : slots) {
                     write_piece(os, source, [&](io::writer& out) { out.string(s.name); });
-                    io::write_tensor(os, s.value, source);
+                    if constexpr (D == device::kind::cpu) {
+                        io::write_tensor(os, s.value, source);
+                    } else {
+                        io::write_tensor(os, s.value.to_host(), source);   // the file does not depend on the device
+                    }
                 }
             }
             if (!os) log::raise<log::code::io_write>("optimizer::save()", source);
@@ -322,7 +360,7 @@ namespace cognitive::learn::optimizer {
             }
 
             // The state of every parameter, kept aside until it has been checked.
-            std::vector<std::vector<state_slot<T>>> staged(params_.size());
+            std::vector<std::vector<state_slot<T, D>>> staged(params_.size());
             for (std::size_t k = 0; k < params_.size(); ++k) {
                 const std::size_t count = io::read_uint<std::uint32_t>(is, source);
                 if (count > copt_max_fields) {
@@ -330,8 +368,8 @@ namespace cognitive::learn::optimizer {
                 }
                 for (std::size_t i = 0; i < count; ++i) {
                     std::string name = io::read_string(is, source, copt_max_name, "a state name");
-                    tensor<T> value = io::read_tensor<T>(is, source, cognitive::layout::row_major, false);
-                    staged[k].push_back(state_slot<T>{std::move(name), std::move(value)});
+                    tensor<T, D> value = io::read_tensor<T>(is, source, cognitive::layout::row_major, false).template to<D>();
+                    staged[k].push_back(state_slot<T, D>{std::move(name), std::move(value)});
                 }
             }
 

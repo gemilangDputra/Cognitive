@@ -55,10 +55,11 @@ namespace cognitive::learn::optimizer {
     /**
      * @brief Adam optimizer over a set of parameter tensors.
      * @tparam T element type of the parameters.
+     * @tparam D device of the parameters, `device::kind::opencl` for OpenCL tensors.
      */
-    template<typename T>
-    class adam : public optimizer_base<adam<T>, T, adam_config<T>> {
-        using base = optimizer_base<adam<T>, T, adam_config<T>>;
+    template<typename T, device::kind D = device::kind::cpu>
+    class adam : public optimizer_base<adam<T, D>, T, adam_config<T>, D> {
+        using base = optimizer_base<adam<T, D>, T, adam_config<T>, D>;
 
         public:
         using base::base;
@@ -77,18 +78,18 @@ namespace cognitive::learn::optimizer {
         }
 
         /// The state tensors of parameter `k`: `m`, `v`, and the running products `b1_pow` and `b2_pow` as 0-d tensors. Used by `save`.
-        std::vector<state_slot<T>> export_state(std::size_t k) const {
+        std::vector<state_slot<T, D>> export_state(std::size_t k) const {
             const state& s = state_[k];
-            std::vector<state_slot<T>> slots;
-            slots.push_back(state_slot<T>{"m", s.m});
-            slots.push_back(state_slot<T>{"v", s.v});
-            slots.push_back(state_slot<T>{"b1_pow", tensor<T>::full(shape_t{}, s.b1_pow)});
-            slots.push_back(state_slot<T>{"b2_pow", tensor<T>::full(shape_t{}, s.b2_pow)});
+            std::vector<state_slot<T, D>> slots;
+            slots.push_back(state_slot<T, D>{"m", s.m});
+            slots.push_back(state_slot<T, D>{"v", s.v});
+            slots.push_back(state_slot<T, D>{"b1_pow", tensor<T, D>::full(shape_t{}, s.b1_pow)});
+            slots.push_back(state_slot<T, D>{"b2_pow", tensor<T, D>::full(shape_t{}, s.b2_pow)});
             return slots;
         }
 
         /// Checks `slots` against the parameters, then replaces the state. Used by `load`.
-        void import_state(const adam_config<T>&, std::vector<std::vector<state_slot<T>>>& slots, std::string_view source) {
+        void import_state(const adam_config<T>&, std::vector<std::vector<state_slot<T, D>>>& slots, std::string_view source) {
             for (std::size_t k = 0; k < this->params_.size(); ++k) {
                 base::expect_slots(slots[k], {"m", "v", "b1_pow", "b2_pow"}, k, source);
                 const shape_t& shape = this->params_[k]->shape();
@@ -117,7 +118,7 @@ namespace cognitive::learn::optimizer {
          * @brief Registers a parameter and allocates its zero state.
          * @param param parameter tensor, usually one with `requires_grad`.
          */
-        void add_param(tensor<T>& param) {
+        void add_param(tensor<T, D>& param) {
             base::add_param(param);
             state_.emplace_back(param.shape());
         }
@@ -139,9 +140,9 @@ namespace cognitive::learn::optimizer {
             const T wd = this->config_.weight_decay;
 
             for (std::size_t k = 0; k < this->params_.size(); ++k) {
-                tensor<T>& p = *this->params_[k];
+                tensor<T, D>& p = *this->params_[k];
                 if (!p.grad()) continue;
-                const tensor<T> g = this->clipped(*p.grad());
+                const tensor<T, D> g = this->clipped(*p.grad());
                 state& s = state_[k];
 
                 // AdamW: decay before the step, so it uses the old p
@@ -160,8 +161,8 @@ namespace cognitive::learn::optimizer {
                 s.b2_pow *= b2;
 
                 // mhat = m / (1 - b1^t), vhat = v / (1 - b2^t)
-                tensor<T> mhat = s.m * (T{1} / (T{1} - s.b1_pow));
-                tensor<T> denom = (s.v * (T{1} / (T{1} - s.b2_pow))).sqrt();
+                tensor<T, D> mhat = s.m * (T{1} / (T{1} - s.b1_pow));
+                tensor<T, D> denom = (s.v * (T{1} / (T{1} - s.b2_pow))).sqrt();
                 denom += eps;
 
                 // p = p - lr * mhat / (sqrt(vhat) + eps)
@@ -174,16 +175,16 @@ namespace cognitive::learn::optimizer {
         /// Adam state of one parameter.
         struct state {
             /// Gradient average.
-            tensor<T> m;
+            tensor<T, D> m;
             /// Squared-gradient average.
-            tensor<T> v;
+            tensor<T, D> v;
             /// beta1^t, running product.
             T b1_pow = T{1};
             /// beta2^t, running product.
             T b2_pow = T{1};
 
             explicit state(const shape_t& shape)
-                : m(tensor<T>::zeros(shape)), v(tensor<T>::zeros(shape)) {}
+                : m(tensor<T, D>::zeros(shape)), v(tensor<T, D>::zeros(shape)) {}
         };
 
         /// Adam state per parameter, same index as `params_`.

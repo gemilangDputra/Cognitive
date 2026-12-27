@@ -41,6 +41,13 @@
  *
  * The model must be built for the same layout as the trainer; this is not checked.
  *
+ * Device: the trainer works where the model is. `sample`s are host tensors; each mini-batch is copied to the
+ * model's device. The optimizer must be for the same device, and the loss must accept its tensors:
+ *
+ *     constexpr auto gpu = cognitive::device::kind::opencl;
+ *     nn::sequential model{nn::linear<float, gpu>(2, 8), nn::relu<float, gpu>{}, nn::linear<float, gpu>(8, 2)};
+ *     optimizer::sgd<float, gpu> opt(optimizer::sgd_config<float>{0.1f});
+ *
  * The trainer registers the model's parameters with the optimizer when it is constructed, so the
  * optimizer must not already hold them.
  */
@@ -75,10 +82,15 @@ namespace cognitive::learn::nn {
      * @tparam Loss  type satisfying `loss_function<Loss, T>`.
      * @tparam Opt   type satisfying `optimizer_like<Opt, T>`.
      */
-    template<class T, trainable_model<T> Model, loss_function<T> Loss, optimizer_like<T> Opt>
-    requires properties::fractional_number<T>
+    template<class T, class Model, class Loss, class Opt>
+    requires properties::fractional_number<T> && trainable_model<Model, T, device_of_v<Model>>
+             && loss_function<Loss, T, device_of_v<Model>> && optimizer_like<Opt, T, device_of_v<Model>>
     class trainer {
         public:
+        /// The model's device. Samples stay on the host; each batch is moved there.
+        static constexpr device::kind device_kind = device_of_v<Model>;
+        using tensor_type = tensor<T, device_kind>;
+
         /// Result of `evaluate`: mean loss over the data, and the fraction of correct labels.
         struct metrics {
             double loss = 0.0;
@@ -89,22 +101,27 @@ namespace cognitive::learn::nn {
         /// `layout` says how samples are stacked into a batch; the model must expect the same one.
         trainer(Model& model, Loss loss, Opt& optimizer, batch_layout layout = batch_layout::columns)
             : model_(model), loss_(std::move(loss)), opt_(optimizer), layout_(layout) {
-            for (tensor<T>* p : model_.parameters()) opt_.add_param(*p);
+            for (tensor_type* p : model_.parameters()) opt_.add_param(*p);
         }
 
         /// One optimization step on one mini-batch: zero gradients, forward, loss, backward, step.
         /// Returns the loss of this batch.
-        double update(const mini_batch<T>& b) {
+        double update(const mini_batch<T, device_kind>& b) {
             set_training(model_, true);
             opt_.zero_grad();
-            tensor<T> prediction = model_(b.input);
-            tensor<T> loss_value = loss_(prediction, b.target);
+            tensor_type prediction = model_(b.input);
+            tensor_type loss_value = loss_(prediction, b.target);
             loss_value.backward();
             opt_.step();
             ++steps_;
             const double value = static_cast<double>(loss_value.item());
             if (!std::isfinite(value)) log::warn<log::code::loss_non_finite>("trainer::update()", steps_);
             return value;
+        }
+
+        /// The same for a batch on the host, when the model is on another device.
+        double update(const mini_batch<T>& b) requires (device_kind != device::kind::cpu) {
+            return update(data::to_device<device_kind>(b));
         }
 
         /// Trains for `epochs` epochs, reshuffling the samples each epoch.
@@ -134,15 +151,17 @@ namespace cognitive::learn::nn {
 
         /// Class index with the highest output score for one input:
         /// {features, 1} for `columns`, {features...} (no batch dimension) for `batch_first`.
-        int predict(const tensor<T>& input) {
+        int predict(const tensor_type& input) {
             autograd::no_grad_guard no_grad;
             const training_scope<Model> evaluation(model_, false);
-            if (layout_ == batch_layout::columns) {
-                tensor<T> output = model_(input);
-                return static_cast<int>(argmax_of_sample(output, 0));
-            }
-            tensor<T> output = model_(input.unsqueeze(0));   // a batch of one: {1, features...}
-            return static_cast<int>(argmax_of_sample(output, 0));
+            // `batch_first` needs a batch of one: {1, features...}
+            const tensor_type output = layout_ == batch_layout::columns ? model_(input) : model_(input.unsqueeze(0));
+            return static_cast<int>(argmax_of_sample(on_host(output), 0));
+        }
+
+        /// The same for an input on the host, when the model is on another device.
+        int predict(const tensor<T>& input) requires (device_kind != device::kind::cpu) {
+            return predict(input.template to<device_kind>());
         }
 
         /// Mean loss and accuracy over `data`, computed in mini-batches without building the autograd graph.
@@ -159,11 +178,13 @@ namespace cognitive::learn::nn {
             std::size_t correct = 0;
             for (std::size_t begin = 0; begin < order.size(); begin += batch_size) {
                 const std::size_t end = std::min(begin + batch_size, order.size());
-                const mini_batch<T> b = batch(data, order, begin, end);
-                tensor<T> prediction = model_(b.input);
+                const mini_batch<T> host = data::make_batch(data, order, begin, end, layout_, "trainer::evaluate()");
+                const mini_batch<T, device_kind> b = data::to_device<device_kind>(host);
+                const tensor_type prediction = model_(b.input);
                 m.loss += static_cast<double>(loss_(prediction, b.target).item()) * static_cast<double>(end - begin);
+                const tensor<T> scores = on_host(prediction);    // read back once per batch
                 for (std::size_t j = 0; j < end - begin; ++j) {
-                    if (argmax_of_sample(prediction, j) == argmax_of_sample(b.target, j)) ++correct;
+                    if (argmax_of_sample(scores, j) == argmax_of_sample(host.target, j)) ++correct;
                 }
             }
             m.loss /= static_cast<double>(data.size());
@@ -171,17 +192,22 @@ namespace cognitive::learn::nn {
             return m;
         }
 
-        /// Stacks the samples `order[begin..end)` into one mini-batch, as columns or along a new first
-        /// dimension, depending on the layout.
-        mini_batch<T> batch(const std::vector<sample<T>>& data, const std::vector<std::size_t>& order,
-                            std::size_t begin, std::size_t end) const {
-            return data::make_batch(data, order, begin, end, layout_, "trainer::batch()");
+        /// Stacks the samples `order[begin..end)` into one mini-batch on the model's device, as columns or along
+        /// a new first dimension, depending on the layout.
+        mini_batch<T, device_kind> batch(const std::vector<sample<T>>& data, const std::vector<std::size_t>& order,
+                                         std::size_t begin, std::size_t end) const {
+            return data::to_device<device_kind>(data::make_batch(data, order, begin, end, layout_, "trainer::batch()"));
         }
 
         /// The layout this trainer stacks batches in.
         batch_layout layout() const noexcept { return layout_; }
 
         private:
+        static tensor<T> on_host(const tensor_type& t) {
+            if constexpr (device_kind == device::kind::cpu) return t;
+            else return t.to_host();
+        }
+
         /// Index of the largest class score of sample `j` of a 2-d tensor: down column `j` of {classes, n}
         /// for `columns`, along row `j` of {n, classes} for `batch_first`.
         std::size_t argmax_of_sample(const tensor<T>& m, std::size_t j) const {

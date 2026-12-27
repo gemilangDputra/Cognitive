@@ -1,8 +1,8 @@
 // Kernels of tensor<T, device::kind::opencl>.
 // Options: -DT=<type> -DOP=<number>, plus -DCOGNITIVE_FLOATING for float/double and -DCOGNITIVE_FP64 for double.
-// The `convert` kernel needs -DU=<destination type>.
+// The `convert` kernel needs -DU=<destination type>, and -DCONVERT_SAT=<function> from floating to integer.
 // The numbers of OP are the enums in kernel/opencl/opencl.hpp: keep both in the same order.
-#ifdef COGNITIVE_FP64
+#if defined(COGNITIVE_FP64) || defined(COGNITIVE_WIDE_FP64)
 #pragma OPENCL EXTENSION cl_khr_fp64 : enable
 #endif
 #ifndef OP
@@ -71,6 +71,7 @@ T apply_unary(T x) {
         case 27: return log2(x);
         case 28: return log10(x);
         case 29: return exp2(x);
+        case 30: return erf(x);
 #endif
         default: return x;
     }
@@ -263,6 +264,222 @@ __kernel void arg_lanes(__global const T* a, __global long* out, const uint rank
 __kernel void convert(__global const T* a, __global U* out, const uint rank, const ulong8 shape,
                       const ulong8 stride, const ulong offset) {
     const ulong i = get_global_id(0);
-    out[i] = (U)a[position(i, rank, shape, stride, offset)];
+    const T x = a[position(i, rank, shape, stride, offset)];
+#ifdef CONVERT_SAT
+    out[i] = IS_NAN(x) ? (U)0 : CONVERT_SAT(x);   // toward zero
+#else
+    out[i] = (U)x;
+#endif
+}
+#endif
+
+// ---- contiguous fast path: element i of the view is at offset + i, no division needed -----------
+__kernel void unary_flat(__global const T* a, __global T* out, const ulong a_offset, const ulong out_offset) {
+    const size_t i = get_global_id(0);
+    out[out_offset + i] = apply_unary(a[a_offset + i]);
+}
+
+__kernel void binary_flat(__global const T* a, __global const T* b, __global T* out, const ulong a_offset,
+                          const ulong b_offset, const ulong out_offset) {
+    const size_t i = get_global_id(0);
+    out[out_offset + i] = apply_binary(a[a_offset + i], b[b_offset + i]);
+}
+
+__kernel void compare_flat(__global const T* a, __global const T* b, __global uchar* out, const ulong a_offset,
+                           const ulong b_offset) {
+    const size_t i = get_global_id(0);
+    out[i] = apply_compare(a[a_offset + i], b[b_offset + i]);
+}
+
+// ---- with a number: passed by value, so no buffer is made for it. `reversed` is `s OP a`. --------
+__kernel void binary_scalar(__global const T* a, const T s, const uint reversed, __global T* out, const uint rank,
+                            const ulong8 shape, const ulong8 a_stride, const ulong a_offset,
+                            const ulong8 out_stride, const ulong out_offset) {
+    const ulong i = get_global_id(0);
+    const T x = a[position(i, rank, shape, a_stride, a_offset)];
+    out[position(i, rank, shape, out_stride, out_offset)] = reversed ? apply_binary(s, x) : apply_binary(x, s);
+}
+
+__kernel void binary_scalar_flat(__global const T* a, const T s, const uint reversed, __global T* out,
+                                 const ulong a_offset, const ulong out_offset) {
+    const size_t i = get_global_id(0);
+    const T x = a[a_offset + i];
+    out[out_offset + i] = reversed ? apply_binary(s, x) : apply_binary(x, s);
+}
+
+__kernel void compare_scalar(__global const T* a, const T s, __global uchar* out, const uint rank,
+                             const ulong8 shape, const ulong8 a_stride, const ulong a_offset) {
+    const ulong i = get_global_id(0);
+    out[i] = apply_compare(a[position(i, rank, shape, a_stride, a_offset)], s);
+}
+
+__kernel void compare_scalar_flat(__global const T* a, const T s, __global uchar* out, const ulong a_offset) {
+    const size_t i = get_global_id(0);
+    out[i] = apply_compare(a[a_offset + i], s);
+}
+
+// ---- multi-level reductions --------------------------------------------------------------------
+// As reduce_chunks, but work-item g takes elements g, g + groups, ...: neighbouring work-items then
+// read neighbouring addresses, which GPUs coalesce.
+__kernel void reduce_strided(__global const T* a, __global T* out, const uint rank, const ulong8 shape,
+                             const ulong8 stride, const ulong offset, const ulong count) {
+    const ulong g = get_global_id(0);
+    const ulong groups = get_global_size(0);
+    T result = a[position(g, rank, shape, stride, offset)];
+    for (ulong i = g + groups; i < count; i += groups) result = combine(result, a[position(i, rank, shape, stride, offset)]);
+    out[g] = result;
+}
+
+// Work-item (lane, c) reduces part c of a lane; reduce_lanes then combines the `chunks` parts.
+__kernel void reduce_lane_chunks(__global const T* a, __global T* out, const uint rank, const ulong8 shape,
+                                 const ulong8 stride, const ulong offset, const ulong extent, const ulong step,
+                                 const ulong chunks) {
+    const ulong i = get_global_id(0);
+    const ulong base = position(i / chunks, rank, shape, stride, offset);
+    const ulong c = i % chunks;
+    const ulong begin = c * extent / chunks;
+    const ulong end = (c + 1) * extent / chunks;
+    T result = a[base + begin * step];
+    for (ulong k = begin + 1; k < end; ++k) result = combine(result, a[base + k * step]);
+    out[i] = result;
+}
+
+__kernel void arg_lane_chunks(__global const T* a, __global long* out, const uint rank, const ulong8 shape,
+                              const ulong8 stride, const ulong offset, const ulong extent, const ulong step,
+                              const ulong chunks) {
+    const ulong i = get_global_id(0);
+    const ulong base = position(i / chunks, rank, shape, stride, offset);
+    const ulong c = i % chunks;
+    const ulong end = (c + 1) * extent / chunks;
+    ulong winner = c * extent / chunks;
+    T best = a[base + winner * step];
+    for (ulong k = winner + 1; k < end; ++k) {
+        const T x = a[base + k * step];
+        if (replaces(best, x)) { best = x; winner = k; }
+    }
+    out[i] = (long)winner;
+}
+
+__kernel void arg_lanes_final(__global const T* a, __global const long* winners, __global long* out,
+                              const uint rank, const ulong8 shape, const ulong8 stride, const ulong offset,
+                              const ulong step, const ulong chunks) {
+    const ulong i = get_global_id(0);
+    const ulong base = position(i, rank, shape, stride, offset);
+    long winner = winners[i * chunks];
+    T best = a[base + (ulong)winner * step];
+    for (ulong c = 1; c < chunks; ++c) {
+        const long k = winners[i * chunks + c];
+        const T x = a[base + (ulong)k * step];
+        if (replaces(best, x)) { best = x; winner = k; }
+    }
+    out[i] = winner;
+}
+
+// ---- tiled matrix product ----------------------------------------------------------------------
+// A TS x TS work-group computes one TS x TS block of the result. For every TS steps of K it loads one
+// tile of A and one of B into local memory, so each global element is read once per block instead of
+// once per output element. The terms are added in the same order as in `matmul`.
+#ifdef TS
+__kernel void matmul_tiled(__global const T* a, __global const T* b, __global T* out, const uint rank,
+                           const ulong8 batch, const ulong8 a_batch_stride, const ulong8 b_batch_stride,
+                           const ulong N, const ulong K, const ulong M,
+                           const ulong a_offset, const ulong a_row, const ulong a_col,
+                           const ulong b_offset, const ulong b_row, const ulong b_col,
+                           __local T* a_tile, __local T* b_tile) {
+    const uint lx = get_local_id(0);
+    const uint ly = get_local_id(1);
+    const ulong c = get_global_id(0);
+    const ulong r = get_global_id(1);
+    const ulong n = get_global_id(2);
+    const ulong a_at = position(n, rank, batch, a_batch_stride, a_offset);
+    const ulong b_at = position(n, rank, batch, b_batch_stride, b_offset);
+    T sum = (T)0;
+    for (ulong kk = 0; kk < K; kk += TS) {
+        const uint kc = (uint)min((ulong)TS, K - kk);
+        a_tile[ly * TS + lx] = (r < M && lx < kc) ? a[a_at + r * a_row + (kk + lx) * a_col] : (T)0;
+        b_tile[ly * TS + lx] = (ly < kc && c < N) ? b[b_at + (kk + ly) * b_row + c * b_col] : (T)0;
+        barrier(CLK_LOCAL_MEM_FENCE);
+        for (uint k = 0; k < kc; ++k) sum = (T)(sum + a_tile[ly * TS + k] * b_tile[k * TS + lx]);
+        barrier(CLK_LOCAL_MEM_FENCE);
+    }
+    if (r < M && c < N) out[(n * M + r) * N + c] = sum;
+}
+#endif
+
+// ---- factories: the values are computed on the device ------------------------------------------
+#ifdef COGNITIVE_FLOATING
+// WIDE is the type the positions are computed in: double when the device has it.
+#ifndef WIDE
+#define WIDE T
+#endif
+__kernel void range(__global T* out, const WIDE start, const WIDE step, const ulong last, const T stop) {
+    const ulong i = get_global_id(0);
+    out[i] = i == last ? stop : (T)(start + (WIDE)i * step);
+}
+#else
+// Modulo 2^64, then narrowed: exact for every value that fits in T.
+__kernel void range_int(__global T* out, const ulong start, const ulong step) {
+    const ulong i = get_global_id(0);
+    out[i] = (T)(start + i * step);
+}
+#endif
+
+// Philox 4x32-10 (Salmon et al., SC'11): 128 random bits from (key, counter), with no shared state.
+uint4 philox(ulong key, ulong counter) {
+    uint4 x = (uint4)((uint)counter, (uint)(counter >> 32), 0u, 0u);
+    uint2 k = (uint2)((uint)key, (uint)(key >> 32));
+    for (int round_ = 0; round_ < 10; ++round_) {
+        const uint hi0 = mul_hi(0xD2511F53u, x.s0), lo0 = 0xD2511F53u * x.s0;
+        const uint hi1 = mul_hi(0xCD9E8D57u, x.s2), lo1 = 0xCD9E8D57u * x.s2;
+        x = (uint4)(hi1 ^ x.s1 ^ k.s0, lo1, hi0 ^ x.s3 ^ k.s1, lo0);
+        k += (uint2)(0x9E3779B9u, 0xBB67AE85u);
+    }
+    return x;
+}
+
+#ifdef COGNITIVE_FLOATING
+// One Philox block gives several values, so work-item i fills elements i * PER ... i * PER + PER - 1.
+#ifdef COGNITIVE_FP64
+#define PER 2
+// Uniform values in [0, 1) with all the bits T can hold.
+void uniforms(ulong key, ulong counter, T* u) {
+    const uint4 x = philox(key, counter);
+    u[0] = (T)(upsample(x.s0, x.s1) >> 11) * (T)0x1.0p-53;
+    u[1] = (T)(upsample(x.s2, x.s3) >> 11) * (T)0x1.0p-53;
+}
+#else
+#define PER 4
+void uniforms(ulong key, ulong counter, T* u) {
+    const uint4 x = philox(key, counter);
+    vstore4(convert_float4(x >> 8u) * 0x1.0p-24f, 0, u);
+}
+#endif
+
+__kernel void random_uniform(__global T* out, const ulong key, const T low, const T high, const ulong count) {
+    const ulong i = get_global_id(0);
+    T u[PER];
+    uniforms(key, i, u);
+    for (uint j = 0; j < PER && i * PER + j < count; ++j) {
+        const T value = low * ((T)1 - u[j]) + high * u[j];   // high - low may overflow
+        out[i * PER + j] = (value >= low && value < high) ? value : low;
+    }
+}
+
+__kernel void random_normal(__global T* out, const ulong key, const T mean, const T stddev, const ulong count) {
+    const ulong i = get_global_id(0);
+    T u[PER];
+    uniforms(key, i, u);
+    for (uint j = 0; j < PER; j += 2) {   // Box-Muller: two uniform values give two normal ones
+        const T radius = stddev * sqrt((T)-2 * log((T)1 - u[j]));
+        const T angle = (T)6.283185307179586476925 * u[j + 1];
+        if (i * PER + j < count) out[i * PER + j] = mean + radius * cos(angle);
+        if (i * PER + j + 1 < count) out[i * PER + j + 1] = mean + radius * sin(angle);
+    }
+}
+#else
+__kernel void random_int(__global T* out, const ulong key, const ulong low, const ulong span) {
+    const ulong i = get_global_id(0);
+    const uint4 x = philox(key, i);
+    out[i] = (T)(low + upsample(x.s0, x.s1) % span);
 }
 #endif

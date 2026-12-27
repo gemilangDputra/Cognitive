@@ -37,3 +37,18 @@ std::vector<float> result = out.read();                     // waits
 - `.cl` files are read at run time from `include/cognitive/kernel/opencl/program/`; `COGNITIVE_OPENCL_KERNEL_DIR` in the environment overrides the directory.
 - One context has one in-order queue, so tasks run in the order given. There is no global instance.
 - The caller makes sure the buffers are large enough for the work-item count.
+
+## Moving data and writing elements
+
+```cpp
+auto g = x.to<cognitive::device::kind::opencl>();   // copy to the device
+g(0, 1) = 5.f;                                      // queued write of one element
+auto h = g.to<cognitive::device::kind::cpu>();      // waits, then copies back
+```
+
+A gradient does not cross devices: use `detach().to<D>()`. Writing many elements one by one is slow; build them on the CPU and copy once.
+
+## Performance notes
+
+- `matmul` is tiled on GPUs and accelerators. CPU devices use the simple kernel; `COGNITIVE_OPENCL_MATMUL=tiled` forces the tiled one.
+- Random numbers come from Philox 4x32-10 on the device. `cognitive::random::seed` makes them reproducible; they differ from the CPU tensor's.

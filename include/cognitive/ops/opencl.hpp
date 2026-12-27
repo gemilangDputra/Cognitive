@@ -111,7 +111,7 @@ namespace cognitive {
     template<backend::selector B = backend::automatic, typename T, typename S>                      \
         requires (!properties::tensor_like<S> && std::convertible_to<S, T>)                         \
     tensor<T, device::kind::opencl> NAME(const S& s, const tensor<T, device::kind::opencl>& a) {    \
-        return tensor<T, device::kind::opencl>::full_like(a, detail::scalar_to<T>(s, #NAME "()")).NAME(a); \
+        return tensor<T, device::kind::opencl>::scalar_first_##NAME(detail::scalar_to<T>(s, #NAME "()"), a);  \
     }
     COGNITIVE_CL_FREE_SCALAR(maximum)
     COGNITIVE_CL_FREE_SCALAR(minimum)

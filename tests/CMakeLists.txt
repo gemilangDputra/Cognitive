@@ -30,14 +30,14 @@ set(COGNITIVE_TESTS
 )
 
 if(COGNITIVE_USE_OPENCL)
-    list(APPEND COGNITIVE_TESTS opencl opencl_tensor opencl_ops)
+    list(APPEND COGNITIVE_TESTS opencl opencl_tensor opencl_ops opencl_kernels)
 endif()
 
 foreach(name IN LISTS COGNITIVE_TESTS)
     cognitive_add_test(${name} LINK cognitive::cognitive cognitive_dev_flags)
 endforeach()
 if(COGNITIVE_USE_OPENCL)
-    set_tests_properties(opencl opencl_tensor opencl_ops PROPERTIES SKIP_RETURN_CODE 77)
+    set_tests_properties(opencl opencl_tensor opencl_ops opencl_kernels PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 
 # Every public header, source and generated, compiles on its own and twice in a row.

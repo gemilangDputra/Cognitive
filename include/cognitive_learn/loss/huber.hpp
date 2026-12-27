@@ -24,8 +24,8 @@
 
 namespace cognitive::learn::loss {
     /// Huber loss between `prediction` and `target`, which must have the same shape. `delta` must be > 0.
-    template<typename T>
-    tensor<T> huber(const tensor<T>& prediction, const tensor<T>& target,
+    template<typename T, device::kind D = device::kind::cpu>
+    tensor<T, D> huber(const tensor<T, D>& prediction, const tensor<T, D>& target,
                     reduction how = reduction::mean, T delta = T{1}) {
         if (prediction.shape() != target.shape()) {
             log::raise<log::code::loss_shape_mismatch>("huber()",
@@ -34,9 +34,9 @@ namespace cognitive::learn::loss {
         }
         if (!(delta > T{0}) || !std::isfinite(delta)) log::raise<log::code::huber_delta_invalid>("huber()", delta);
 
-        const tensor<T> a = (prediction - target).abs();
-        const tensor<T> q = cognitive::clamp(a, T{0}, delta);       // the quadratic part
-        const tensor<T> per_element = q * q * T{0.5} + (a - q) * delta;
+        const tensor<T, D> a = (prediction - target).abs();
+        const tensor<T, D> q = a.clamp(T{0}, delta);       // the quadratic part
+        const tensor<T, D> per_element = q * q * T{0.5} + (a - q) * delta;
         return detail::apply_reduction(per_element, how, "huber");
     }
 }

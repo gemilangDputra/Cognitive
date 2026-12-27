@@ -13,10 +13,9 @@
 #include <vector>
 
 namespace cognitive::learn::nn {
-    template<class T>
-    class relu : public module<relu<T>, T> {
+    template<class T, device::kind V = device::kind::cpu>
+    class relu : public stateless_module<relu<T, V>, T, V> {
         public:
-        tensor<T> forward(const tensor<T>& x) { return activation::relu(x); }
-        void collect_parameters(std::vector<tensor<T>*>&) {}
+        tensor<T, V> forward(const tensor<T, V>& x) { return activation::relu(x); }
     };
 }

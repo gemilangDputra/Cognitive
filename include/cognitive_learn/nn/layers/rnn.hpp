@@ -35,20 +35,20 @@ namespace cognitive::learn::nn {
 
     namespace detail {
         /// The weights and settings the three recurrent layers share.
-        template<class T>
-        class recurrent_base {
+        template<class Derived, class T, device::kind V>
+        class recurrent_base : public module<Derived, T, V> {
             public:
             std::size_t input_size() const noexcept { return input_; }
             std::size_t hidden_size() const noexcept { return hidden_; }
             const recurrent_options& options() const noexcept { return options_; }
 
             /// Weights of layer `l`, direction `d` (1 is the reversed one).
-            functional::rnn_weights<T>& weights(std::size_t l, std::size_t d = 0) {
+            functional::rnn_weights<T, V>& weights(std::size_t l, std::size_t d = 0) {
                 return weights_.at(l * (options_.bidirectional ? 2 : 1) + d);
             }
 
-            void collect_parameters(std::vector<tensor<T>*>& out) {
-                for (functional::rnn_weights<T>& w : weights_) {
+            void collect_parameters(std::vector<tensor<T, V>*>& out) {
+                for (functional::rnn_weights<T, V>& w : weights_) {
                     out.push_back(&w.weight_ih);
                     out.push_back(&w.weight_hh);
                     if (w.bias_ih) out.push_back(&*w.bias_ih);
@@ -69,14 +69,12 @@ namespace cognitive::learn::nn {
                 const std::size_t dirs = options.bidirectional ? 2 : 1;
                 const T k = static_cast<T>(1.0 / std::sqrt(static_cast<double>(hidden)));
                 const auto make = [k](shape_t shape) {
-                    tensor<T> t = tensor<T>::rand(std::move(shape), -k, k);
-                    t.set_requires_grad(true);
-                    return t;
+                    return recurrent_base::parameter(tensor<T>::rand(std::move(shape), -k, k));
                 };
                 for (std::size_t l = 0; l < options.num_layers; ++l) {
                     for (std::size_t d = 0; d < dirs; ++d) {
                         const std::size_t in = l == 0 ? input : dirs * hidden;
-                        functional::rnn_weights<T> w{make({gates * hidden, in}), make({gates * hidden, hidden})};
+                        functional::rnn_weights<T, V> w{make({gates * hidden, in}), make({gates * hidden, hidden})};
                         if (options.bias) {
                             w.bias_ih = make({gates * hidden});
                             w.bias_hh = make({gates * hidden});
@@ -91,7 +89,7 @@ namespace cognitive::learn::nn {
             }
 
             /// The input width is checked here so that the report names the layer's size.
-            void check_input(const tensor<T>& x, const char* where) const {
+            void check_input(const tensor<T, V>& x, const char* where) const {
                 if (x.ndim() == 0 || x.shape().back() != input_) {
                     log::raise<log::code::rnn_invalid>(where, "the input width must be " + std::to_string(input_));
                 }
@@ -99,22 +97,22 @@ namespace cognitive::learn::nn {
 
             std::size_t input_, hidden_;
             recurrent_options options_;
-            std::vector<functional::rnn_weights<T>> weights_;
+            std::vector<functional::rnn_weights<T, V>> weights_;
         };
     }
 
 #define COGNITIVE_LEARN_RECURRENT(NAME, GATES)                                                               \
-    template<class T, backend::selector B = backend::automatic>                                              \
-    class NAME : public module<NAME<T, B>, T>, public detail::recurrent_base<T> {                            \
-        using base = detail::recurrent_base<T>;                                                              \
+    template<class T, backend::selector B = backend::automatic, device::kind V = device::kind::cpu>         \
+    class NAME : public detail::recurrent_base<NAME<T, B, V>, T, V> {                                     \
+        using base = detail::recurrent_base<NAME<T, B, V>, T, V>;                                                              \
         public:                                                                                              \
         NAME(std::size_t input_size, std::size_t hidden_size, recurrent_options options = {})                \
             : base(input_size, hidden_size, GATES, options, #NAME "()") {}                                   \
                                                                                                              \
         /** The output sequence only, from a zero state. */                                                  \
-        tensor<T> forward(const tensor<T>& x) { return run(x).output; }                                      \
+        tensor<T, V> forward(const tensor<T, V>& x) { return run(x).output; }                                      \
                                                                                                              \
-        auto run(const tensor<T>& x) {                                                                       \
+        auto run(const tensor<T, V>& x) {                                                                       \
             this->check_input(x, #NAME "::forward()");                                                       \
             return functional::NAME<B>(x, this->weights_, this->call_options(this->training()));             \
         }                                                                                                    \
@@ -122,14 +120,14 @@ namespace cognitive::learn::nn {
     };
 
 #define COGNITIVE_LEARN_RECURRENT_HIDDEN(NAME)                                                               \
-    auto run(const tensor<T>& x, const tensor<T>& h0) {                                                      \
+    auto run(const tensor<T, V>& x, const tensor<T, V>& h0) {                                                      \
         this->check_input(x, #NAME "::forward()");                                                           \
         return functional::NAME<B>(x, h0, this->weights_, this->call_options(this->training()));             \
     }
 #define COGNITIVE_LEARN_RECURRENT_STATE_rnn(NAME) COGNITIVE_LEARN_RECURRENT_HIDDEN(NAME)
 #define COGNITIVE_LEARN_RECURRENT_STATE_gru(NAME) COGNITIVE_LEARN_RECURRENT_HIDDEN(NAME)
 #define COGNITIVE_LEARN_RECURRENT_STATE_lstm(NAME)                                                           \
-    auto run(const tensor<T>& x, const tensor<T>& h0, const tensor<T>& c0) {                                 \
+    auto run(const tensor<T, V>& x, const tensor<T, V>& h0, const tensor<T, V>& c0) {                                 \
         this->check_input(x, #NAME "::forward()");                                                           \
         return functional::NAME<B>(x, h0, c0, this->weights_, this->call_options(this->training()));         \
     }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <type_traits>
 #include <cmath>
 #include <cstddef>
 #include <limits>
@@ -21,8 +22,8 @@
 
 namespace cognitive::learn::functional {
     namespace detail {
-        template<backend::selector B, typename T>
-        tensor<T> attend(const tensor<T>& q, const tensor<T>& k, const tensor<T>& v, const tensor<T>* mask,
+        template<backend::selector B, typename T, device::kind D = device::kind::cpu>
+        tensor<T, D> attend(const tensor<T, D>& q, const tensor<T, D>& k, const tensor<T, D>& v, const std::type_identity_t<tensor<T, D>>* mask,
                          const attention_options& opt) {
             constexpr const char* where = "scaled_dot_product_attention()";
             const std::size_t n = q.ndim();
@@ -34,39 +35,51 @@ namespace cognitive::learn::functional {
             if (!ok) log::raise<log::code::attention_shape>(where, "q, k and v need {..., L, D}, {..., S, D}, {..., S, Dv}");
 
             const T scale = static_cast<T>(1.0 / std::sqrt(static_cast<double>(q.shape()[n - 1])));
-            tensor<T> scores = q.template matmul<B>(k.transpose(-2, -1)) * scale;
+            tensor<T, D> scores = [&] {
+                if constexpr (D == device::kind::cpu) return q.template matmul<B>(k.transpose(-2, -1)) * scale;
+                else return q.matmul(k.transpose(-2, -1)) * scale;
+            }();
             if (mask) scores = scores + *mask;
             if (opt.causal) {
                 const std::size_t l = q.shape()[n - 2], s = k.shape()[n - 2];
-                const T low = std::numeric_limits<T>::has_infinity ? static_cast<T>(-std::numeric_limits<T>::infinity())
-                                                                   : std::numeric_limits<T>::lowest();
-                std::vector<T> causal(l * s, T{0});
-                for (std::size_t t = 0; t < l; ++t) {
-                    for (std::size_t j = t + 1; j < s; ++j) causal[t * s + j] = low;
+                if constexpr (D == device::kind::cpu) {
+                    const T low = std::numeric_limits<T>::has_infinity ? static_cast<T>(-std::numeric_limits<T>::infinity())
+                                                                       : std::numeric_limits<T>::lowest();
+                    std::vector<T> causal(l * s, T{0});
+                    for (std::size_t t = 0; t < l; ++t) {
+                        for (std::size_t j = t + 1; j < s; ++j) causal[t * s + j] = low;
+                    }
+                    scores = scores + tensor<T, D>::from_flat(shape_t{l, s}, causal);
+                } else {
+                    // log(1) = 0 keeps a score, log(0) = -inf hides it; built on the device.
+                    using Ids = tensor<std::int64_t, D>;
+                    const Ids later = Ids::arange(static_cast<std::int64_t>(s));
+                    const Ids step = Ids::arange(static_cast<std::int64_t>(l)).reshape({static_cast<std::ptrdiff_t>(l), 1});
+                    scores = scores + (later <= step).template astype<T>().log();
                 }
-                scores = scores + tensor<T>::from_flat(shape_t{l, s}, causal);
             }
             using softmax_backend = std::conditional_t<
                 std::is_same_v<B, backend::native> || std::is_same_v<B, backend::onednn>, B, backend::automatic>;
-            tensor<T> weights = activation::softmax<softmax_backend>(scores, -1);
+            tensor<T, D> weights = activation::softmax<softmax_backend>(scores, -1);
             if (opt.dropout != 0.0) weights = dropout(weights, opt.dropout, opt.training);
-            return weights.template matmul<B>(v);
+            if constexpr (D == device::kind::cpu) return weights.template matmul<B>(v);
+            else return weights.matmul(v);
         }
     }
 }
 
 namespace cognitive::learn::functional {
     namespace detail {
-        template<typename T>
-        tensor<T> project(const tensor<T>& x, const tensor<T>& w, const std::optional<tensor<T>>& bias) {
-            tensor<T> y = x.matmul(w.transpose(0, 1));
+        template<typename T, device::kind D = device::kind::cpu>
+        tensor<T, D> project(const tensor<T, D>& x, const tensor<T, D>& w, const std::optional<tensor<T, D>>& bias) {
+            tensor<T, D> y = x.matmul(w.transpose(0, 1));
             if (bias) y = y + *bias;
             return y;
         }
 
         /// {N, L, H * D} -> {N, H, L, D}
-        template<typename T>
-        tensor<T> split_heads(const tensor<T>& x, std::size_t heads) {
+        template<typename T, device::kind D = device::kind::cpu>
+        tensor<T, D> split_heads(const tensor<T, D>& x, std::size_t heads) {
             const auto i = [](std::size_t s) { return static_cast<std::ptrdiff_t>(s); };
             const std::vector<std::ptrdiff_t> order{0, 2, 1, 3};
             return x.reshape({i(x.shape()[0]), i(x.shape()[1]), i(heads), i(x.shape()[2] / heads)})

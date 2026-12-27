@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 
+#include <cognitive/config.hpp>
 #include <cognitive/autograd/mode.hpp>
 #include <cognitive/geometry/iterate.hpp>
 #include <cognitive/properties/is_contiguous.hpp>
@@ -39,6 +40,22 @@ namespace cognitive {
             log::raise<log::code::device_unsupported>("to()", cognitive::device::to_string(target));
         }
         return *this;
+    }
+
+    template<typename T>
+    template<cognitive::device::kind D>
+    cognitive::tensor<T, D> tensor<T>::to() const {
+        if constexpr (D == cognitive::device::kind::cpu) {
+            return *this;
+        } else {
+            static_assert(D == cognitive::device::kind::opencl && COGNITIVE_HAS_OPENCL,
+                          "cognitive: this device is not available in this build");
+            if (requires_grad() && autograd::is_grad_enabled()) {
+                log::raise<log::code::device_unsupported>("to(): a tensor that requires grad (use detach())",
+                                                          cognitive::device::to_string(D));
+            }
+            return cognitive::tensor<T, D>::from_host(*this);
+        }
     }
 
     template<typename T>

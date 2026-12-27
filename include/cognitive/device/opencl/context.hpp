@@ -8,6 +8,7 @@
  * order in which they are destroyed does not matter. The shared default one is in runtime.hpp.
  */
 
+#include <filesystem>
 #include <cognitive/device/opencl/common.hpp>
 #include <cognitive/device/opencl/platform.hpp>
 
@@ -92,7 +93,7 @@ namespace cognitive::device::opencl {
         /// directory (environment COGNITIVE_OPENCL_KERNEL_DIR, else the one set by CMake).
         static std::string read_source(const std::string& file) {
             std::string path = file;
-            if (path.empty() || path.front() != '/') {
+            if (!std::filesystem::path(path).is_absolute()) {
                 const char* directory = std::getenv("COGNITIVE_OPENCL_KERNEL_DIR");
                 path = std::string(directory ? directory : COGNITIVE_OPENCL_KERNEL_DIR) + "/" + file;
             }

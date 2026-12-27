@@ -10,6 +10,8 @@
  *     std::cout << b;                   // waits, copies to the host, prints
  *
  * How it differs from the CPU tensor:
+ *  - `to<device::kind::cpu>()` / `to<device::kind::opencl>()` move between the two tensor types.
+ *  - `t(i, j) = v` queues a write of one element (slow in a loop: use `from_host` for many values).
  *  - Computing functions only queue a kernel on an in-order queue and return. Whatever reads a value on the
  *    host (`at`, `item`, `t(i, j)`, `to_host`, `<<`) and `wait()` blocks until the queued work is done.
  *  - Data moves between devices only explicitly: `from_host` / `to_host` make a new tensor.
@@ -20,6 +22,7 @@
  *  - There is no bool on the device: comparisons and logic return `tensor<std::uint8_t>` with 1 / 0
  *    (`mask_type`). `sum()` of a mask wraps at 255: count with `mask.astype<std::int64_t>().sum()`.
  *  - At most 8 dimensions.
+ *  - `astype<U>()` converts between all element types.
  *  - Comparisons, argmax, norms, `cat` / `stack` and `diag` are in tensor/opencl_ops.hpp.
  *
  * Operators are members (friends) here; the free functions of ops/opencl.hpp come with this header.
@@ -33,6 +36,7 @@
 #include <cognitive/tensor/scalar.hpp>
 #include <cognitive/tensor/declaration.hpp>
 #include <cognitive/kernel/opencl/opencl.hpp>
+#include <cognitive/tensor/random.hpp>
 #include <cognitive/geometry/iterate.hpp>
 #include <cognitive/geometry/matmul_plan.hpp>
 #include <cognitive/geometry/reshape.hpp>
@@ -41,6 +45,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <cstdlib>
 #include <limits>
 #include <utility>
 #include <vector>
@@ -157,21 +163,90 @@ namespace cognitive {
             return from_host(host_type::from_flat(std::move(shape), values, lay));
         }
 
-        // Generated on the host, then copied.
-        static tensor eye(std::size_t n) { return from_host(host_type::eye(n)); }
-        static tensor eye(std::size_t n, std::size_t m, std::ptrdiff_t k = 0) {
-            return from_host(host_type::eye(n, m, k));
+        // Computed on the device: nothing is built on the host or copied.
+        static tensor eye(std::size_t n) { return eye(n, n); }
+        static tensor eye(std::size_t n, std::size_t m, std::ptrdiff_t k = 0,
+                          cognitive::layout lay = cognitive::layout::row_major) {
+            tensor out = zeros({n, m}, lay);
+            tensor line = out.diagonal(k);
+            line.fill(T{1});
+            return out;
         }
-        static tensor arange(T stop) { return from_host(host_type::arange(stop)); }
-        static tensor arange(T start, T stop, T step = T{1}) { return from_host(host_type::arange(start, stop, step)); }
+        static tensor arange(T stop) { return arange(T{0}, stop, T{1}); }
+        static tensor arange(T start, T stop, T step = T{1}) {
+            if (step == T{0}) log::raise<log::code::arange_step_zero>("arange()");
+            const long double a = static_cast<long double>(start), s = static_cast<long double>(step);
+            const long double count_f = std::ceil((static_cast<long double>(stop) - a) / s);
+            const std::size_t count = count_f > 0 ? static_cast<std::size_t>(count_f) : 0;
+            tensor out = empty({count});
+            if (count == 0) return out;
+            if constexpr (std::is_floating_point_v<T>) {
+                out.run_range(start, a, s, static_cast<cl_ulong>(count));   // no element is replaced by `stop`
+            } else {
+                detail::cl::kernel<T>(out.context(), "range_int").run(
+                    count, *out.data_, static_cast<cl_ulong>(start), static_cast<cl_ulong>(step));
+            }
+            return out;
+        }
         static tensor linspace(T start, T stop, std::size_t num, bool endpoint = true) {
-            return from_host(host_type::linspace(start, stop, num, endpoint));
+            if constexpr (std::is_floating_point_v<T>) {
+                tensor out = empty({num});
+                if (num == 0) return out;
+                const long double a = static_cast<long double>(start);
+                const std::size_t gaps = endpoint ? num - 1 : num;
+                const long double step = gaps == 0 ? 0.0L : (static_cast<long double>(stop) - a)
+                                                                / static_cast<long double>(gaps);
+                out.run_range(stop, a, step, static_cast<cl_ulong>(endpoint && num > 1 ? num - 1 : num));
+                return out;
+            } else {
+                // Integers are cut from a fractional position in long double, which a device does not have.
+                return from_host(host_type::linspace(start, stop, num, endpoint));
+            }
         }
+        // Random values come from a counter-based generator on the device. `cognitive::random::seed` makes
+        // them reproducible; they are not the same numbers as those of the CPU tensor.
         static tensor rand(shape_t shape) requires properties::fractional_number<T> {
-            return from_host(host_type::rand(std::move(shape)));
+            return rand(std::move(shape), T{0}, T{1});
         }
         static tensor randn(shape_t shape) requires properties::fractional_number<T> {
-            return from_host(host_type::randn(std::move(shape)));
+            return randn(std::move(shape), T{0}, T{1});
+        }
+        static tensor rand(shape_t shape, T low, T high) requires properties::fractional_number<T> {
+            if (!(low < high)) {
+                log::raise<log::code::range_empty>("rand()", static_cast<long double>(low), static_cast<long double>(high));
+            }
+            tensor out = empty(std::move(shape));
+            if (out.size_ > 0) {
+                constexpr std::size_t per = std::is_same_v<T, double> ? 2 : 4;   // PER in tensor.cl
+                detail::cl::kernel<T>(out.context(), "random_uniform").run(
+                    (out.size_ + per - 1) / per, *out.data_, next_key(), low, high, static_cast<cl_ulong>(out.size_));
+            }
+            return out;
+        }
+        static tensor randn(shape_t shape, T mean, T stddev) requires properties::fractional_number<T> {
+            if (stddev < T{0} || !(stddev == stddev)) {
+                log::raise<log::code::stddev_negative>("randn()", static_cast<long double>(stddev));
+            }
+            tensor out = empty(std::move(shape));
+            if (out.size_ > 0) {
+                constexpr std::size_t per = std::is_same_v<T, double> ? 2 : 4;   // PER in tensor.cl
+                detail::cl::kernel<T>(out.context(), "random_normal").run(
+                    (out.size_ + per - 1) / per, *out.data_, next_key(), mean, stddev, static_cast<cl_ulong>(out.size_));
+            }
+            return out;
+        }
+        static tensor randint(T low, T high, shape_t shape) requires properties::whole_number<T> {
+            if (!(low < high)) {
+                log::raise<log::code::range_empty>("randint()", static_cast<long double>(low),
+                                                   static_cast<long double>(high));
+            }
+            tensor out = empty(std::move(shape));
+            const cl_ulong first = static_cast<cl_ulong>(low);
+            const cl_ulong span = static_cast<cl_ulong>(high) - first;
+            if (out.size_ > 0) {
+                detail::cl::kernel<T>(out.context(), "random_int").run(out.size_, *out.data_, next_key(), first, span);
+            }
+            return out;
         }
 
         // The factories as gradient-tracking leaves.
@@ -198,6 +273,41 @@ namespace cognitive {
         }
         static tensor randn(shape_t shape, autograd::requires_grad_t) requires properties::fractional_number<T> {
             return as_leaf(randn(std::move(shape)));
+        }
+        static tensor rand(shape_t shape, T low, T high, autograd::requires_grad_t)
+            requires properties::fractional_number<T> {
+            return as_leaf(rand(std::move(shape), low, high));
+        }
+        static tensor randn(shape_t shape, T mean, T stddev, autograd::requires_grad_t)
+            requires properties::fractional_number<T> {
+            return as_leaf(randn(std::move(shape), mean, stddev));
+        }
+        static tensor randint(T low, T high, shape_t shape, autograd::requires_grad_t)
+            requires properties::whole_number<T> {
+            return as_leaf(randint(low, high, std::move(shape)));   // integers: reports grad_needs_float
+        }
+        static tensor empty_like(const tensor& other, autograd::requires_grad_t) { return as_leaf(empty_like(other)); }
+        static tensor zeros_like(const tensor& other, autograd::requires_grad_t) { return as_leaf(zeros_like(other)); }
+        static tensor ones_like(const tensor& other, autograd::requires_grad_t) { return as_leaf(ones_like(other)); }
+        static tensor full_like(const tensor& other, const T& value, autograd::requires_grad_t) {
+            return as_leaf(full_like(other, value));
+        }
+        static tensor eye(std::size_t n, autograd::requires_grad_t) { return as_leaf(eye(n)); }
+        static tensor eye(std::size_t n, std::size_t m, autograd::requires_grad_t) { return as_leaf(eye(n, m)); }
+        static tensor eye(std::size_t n, std::size_t m, std::ptrdiff_t k, autograd::requires_grad_t,
+                          cognitive::layout lay = cognitive::layout::row_major) {
+            return as_leaf(eye(n, m, k, lay));
+        }
+        static tensor arange(T stop, autograd::requires_grad_t) { return as_leaf(arange(stop)); }
+        static tensor arange(T start, T stop, autograd::requires_grad_t) { return as_leaf(arange(start, stop)); }
+        static tensor arange(T start, T stop, T step, autograd::requires_grad_t) {
+            return as_leaf(arange(start, stop, step));
+        }
+        static tensor linspace(T start, T stop, std::size_t num, autograd::requires_grad_t) {
+            return as_leaf(linspace(start, stop, num));
+        }
+        static tensor linspace(T start, T stop, std::size_t num, bool endpoint, autograd::requires_grad_t) {
+            return as_leaf(linspace(start, stop, num, endpoint));
         }
 
         // ---- autograd (autograd/opencl.hpp) ----------------------
@@ -230,6 +340,22 @@ namespace cognitive {
         /// Blocks until everything queued on this tensor's context has run.
         void wait() const { context()->finish(); }
 
+        /// The tensor on device `D`: `to<device::kind::cpu>()` copies to the host (and waits); `opencl` is
+        /// this handle. A gradient does not cross devices, so a tensor that requires grad is refused in
+        /// grad mode: use `detach().to<D>()`.
+        template<cognitive::device::kind D>
+        cognitive::tensor<T, D> to() const {
+            if constexpr (D == cognitive::device::kind::opencl) {
+                return *this;
+            } else {
+                static_assert(D == cognitive::device::kind::cpu, "cognitive: this device is not implemented");
+                if (requires_grad() && autograd::is_grad_enabled()) {
+                    log::raise<log::code::opencl_usage>("to()", "gradients cannot cross devices; use detach().to<D>()");
+                }
+                return to_host();
+            }
+        }
+
         // ---- reading on the host (all of these block) ------------------
         /// A CPU copy with the same shape and layout.
         host_type to_host() const {
@@ -260,11 +386,52 @@ namespace cognitive {
             if (size_ != 1) log::raise<log::code::item_count>("item()", size_, shape_text(geo_.shape));
             return element(geo_.offset);
         }
-        /// `t(i, j)`: the value. With a slice: a view. There is no element reference; to write,
-        /// use `fill` on a view (`t.select(0, i).fill(v)`).
+        /// One element, returned by `t(i, j)`. Reading waits for the device; `t(i, j) = v` only queues the
+        /// write. `auto x = t(0, 1);` keeps the reference: write `T x = t(0, 1);` for the value.
+        class element_ref {
+        public:
+            element_ref(const element_ref&) = default;
+            T get() const { return buffer_->read(position_, 1)[0]; }
+            operator T() const { return get(); }   // NOLINT: implicit on purpose
+            element_ref& operator=(const T& value) {
+                if (read_only_) log::raise<log::code::read_only_write>("operator()");
+                if (tracked_ && autograd::is_grad_enabled()) log::raise<log::code::inplace_requires_grad>("operator()");
+                buffer_->mark_modified();
+                buffer_->fill(position_, 1, value);
+                return *this;
+            }
+            element_ref& operator=(const element_ref& other) { return *this = other.get(); }
+            friend std::ostream& operator<<(std::ostream& os, const element_ref& ref) { return os << +ref.get(); }
+
+        private:
+            friend class tensor;
+            element_ref(std::shared_ptr<cognitive::device::opencl::buffer<T>> buffer, std::size_t position,
+                        bool read_only, bool tracked)
+                : buffer_(std::move(buffer)), position_(position), read_only_(read_only), tracked_(tracked) {}
+
+            std::shared_ptr<cognitive::device::opencl::buffer<T>> buffer_;
+            std::size_t position_;
+            bool read_only_;
+            bool tracked_;
+        };
+
+        /// `t(i, j)`: an `element_ref` (non-const) or the value (const). With a slice: a view.
         template<class... Idx>
             requires (sizeof...(Idx) > 0 && (detail::index_like<Idx> && ...))
-        auto operator()(const Idx&... idx) { return index_with(read_only_, idx...); }
+        auto operator()(const Idx&... idx) {
+            if constexpr ((detail::integer_index<Idx> && ...)) {
+                require_storage("operator()");
+                for (std::size_t d = 0; d < ndim(); ++d) {
+                    if (geo_.shape[d] > 1 && geo_.stride[d] == 0) {
+                        log::warn<log::code::broadcast_write>("operator()", d, geo_.shape[d]);
+                        break;
+                    }
+                }
+                return element_ref(data_, index_position(idx...), read_only_, requires_grad());
+            } else {
+                return index_with(read_only_, idx...);
+            }
+        }
         template<class... Idx>
             requires (sizeof...(Idx) > 0 && (detail::index_like<Idx> && ...))
         auto operator()(const Idx&... idx) const { return index_with(true, idx...); }
@@ -308,6 +475,25 @@ namespace cognitive {
             return reshape(std::span<const std::ptrdiff_t>(spec.begin(), spec.size()));
         }
 
+        // ---- in-place views: this handle becomes the view ----------------
+        tensor& transpose_(std::ptrdiff_t d0, std::ptrdiff_t d1) { return *this = transpose(d0, d1); }
+        tensor& permute_(std::span<const std::ptrdiff_t> dims) { return *this = permute(dims); }
+        tensor& permute_(std::initializer_list<std::ptrdiff_t> dims) { return *this = permute(dims); }
+        tensor& slice_(std::ptrdiff_t dim, const cognitive::slice& range) { return *this = slice(dim, range); }
+        tensor& slice_(std::ptrdiff_t dim, std::size_t begin, std::size_t end) { return *this = slice(dim, begin, end); }
+        tensor& select_(std::ptrdiff_t dim, std::ptrdiff_t index) { return *this = select(dim, index); }
+        tensor& unsqueeze_(std::ptrdiff_t dim) { return *this = unsqueeze(dim); }
+        tensor& squeeze_() { return *this = squeeze(); }
+        tensor& squeeze_(std::ptrdiff_t dim) { return *this = squeeze(dim); }
+        tensor& expand_(const shape_t& target) { return *this = expand(target); }
+        tensor& broadcast_to_(const shape_t& target) { return *this = expand(target); }
+        tensor& reshape_(std::span<const std::ptrdiff_t> spec) { return *this = reshape(spec); }
+        tensor& reshape_(std::initializer_list<std::ptrdiff_t> spec) { return *this = reshape(spec); }
+        tensor& flatten_(std::ptrdiff_t start = 0, std::ptrdiff_t end = -1) { return *this = flatten(start, end); }
+        tensor& diagonal_(std::ptrdiff_t k = 0) { return *this = diagonal(k); }
+        tensor& as_const_() { return *this = as_const(); }
+        tensor& detach_() { return *this = detach(); }
+
         // ---- writing and copying (queued) --------------------------------
         void fill(const T& value) {
             require_storage("fill()");
@@ -315,6 +501,10 @@ namespace cognitive {
             require_not_recorded("fill()");
             if (size_ == 0) return;
             data_->mark_modified();
+            if (detail::cl::row_packed(geo_.shape, geo_.stride)) {
+                data_->fill(geo_.offset, size_, value);
+                return;
+            }
             detail::cl::kernel<T>(context(), "fill").run(
                 size_, *data_, value, static_cast<cl_uint>(ndim()), pack(geo_.shape), pack(geo_.stride),
                 static_cast<cl_ulong>(geo_.offset));
@@ -366,6 +556,7 @@ namespace cognitive {
         COGNITIVE_CL_UNARY(log2, log2, std::is_floating_point_v<T>)
         COGNITIVE_CL_UNARY(log10, log10, std::is_floating_point_v<T>)
         COGNITIVE_CL_UNARY(exp2, exp2, std::is_floating_point_v<T>)
+        COGNITIVE_CL_UNARY(erf, erf, std::is_floating_point_v<T>)
 #undef COGNITIVE_CL_UNARY
 
         tensor maximum(const tensor& other) const { return zip(*this, other, detail::cl::binary_op::maximum, "maximum()"); }
@@ -380,23 +571,56 @@ namespace cognitive {
             return clamp_between(&lo, &hi);
         }
 
+        // ---- in-place maximum / minimum / clamp --------------------------
+        tensor& maximum_(const tensor& other) { return zip_(other, detail::cl::binary_op::maximum, "maximum_()"); }
+        tensor& minimum_(const tensor& other) { return zip_(other, detail::cl::binary_op::minimum, "minimum_()"); }
+        template<class S>
+            requires (!properties::tensor_like<S> && std::convertible_to<S, T>)
+        tensor& maximum_(const S& s) {
+            return zip_scalar_(detail::scalar_to<T>(s, "maximum_()"), detail::cl::binary_op::maximum, "maximum_()");
+        }
+        template<class S>
+            requires (!properties::tensor_like<S> && std::convertible_to<S, T>)
+        tensor& minimum_(const S& s) {
+            return zip_scalar_(detail::scalar_to<T>(s, "minimum_()"), detail::cl::binary_op::minimum, "minimum_()");
+        }
+        tensor& clamp_min_(const T& lo) { return zip_scalar_(lo, detail::cl::binary_op::maximum, "clamp_min_()"); }
+        tensor& clamp_max_(const T& hi) { return zip_scalar_(hi, detail::cl::binary_op::minimum, "clamp_max_()"); }
+        tensor& clamp_(const T& lo, const T& hi) {
+            if (hi < lo) log::raise<log::code::opencl_usage>("clamp_()", "the lower bound is above the upper bound");
+            clamp_min_(lo);
+            return clamp_max_(hi);
+        }
+
         // ---- maximum / minimum / pow with a number -----------------------
 #define COGNITIVE_CL_SCALAR_MEMBER(NAME, CONSTRAINT)                                               \
         template<class S>                                                                          \
             requires (!properties::tensor_like<S> && std::convertible_to<S, T> && CONSTRAINT)      \
         tensor NAME(const S& s) const {                                                            \
-            return NAME(full_on(context(), detail::scalar_to<T>(s, #NAME "()")));                  \
+            return zip_scalar(*this, detail::scalar_to<T>(s, #NAME "()"), false, detail::cl::binary_op::NAME); \
         }
         COGNITIVE_CL_SCALAR_MEMBER(maximum, std::is_arithmetic_v<T>)
         COGNITIVE_CL_SCALAR_MEMBER(minimum, std::is_arithmetic_v<T>)
         COGNITIVE_CL_SCALAR_MEMBER(pow, std::is_floating_point_v<T>)
 #undef COGNITIVE_CL_SCALAR_MEMBER
+        /// `maximum(s, t)`, `minimum(s, t)`, `pow(s, t)`: the number is the first operand.
+        static tensor scalar_first_maximum(const T& s, const tensor& a) {
+            return zip_scalar(a, s, true, detail::cl::binary_op::maximum);
+        }
+        static tensor scalar_first_minimum(const T& s, const tensor& a) {
+            return zip_scalar(a, s, true, detail::cl::binary_op::minimum);
+        }
+        static tensor scalar_first_pow(const T& s, const tensor& a) requires std::is_floating_point_v<T> {
+            return zip_scalar(a, s, true, detail::cl::binary_op::pow);
+        }
         tensor& pow_(const tensor& exponent) requires std::is_floating_point_v<T> {
             return zip_(exponent, detail::cl::binary_op::pow, "pow_()");
         }
         template<class S>
             requires (!properties::tensor_like<S> && std::convertible_to<S, T> && std::is_floating_point_v<T>)
-        tensor& pow_(const S& s) { return pow_(full_on(context(), detail::scalar_to<T>(s, "pow_()"))); }
+        tensor& pow_(const S& s) {
+            return zip_scalar_(detail::scalar_to<T>(s, "pow_()"), detail::cl::binary_op::pow, "pow_()");
+        }
 
         // ---- comparisons and logic (tensor/opencl_ops.hpp) ---------------
         // Broadcast like arithmetic. A number is compared by its value (`ints < 2.5` is not truncated).
@@ -428,8 +652,7 @@ namespace cognitive {
         }                                                                                          \
         template<class S> requires std::is_arithmetic_v<S>                                         \
         friend mask_type operator SYMBOL(const tensor& a, const S& s) {                            \
-            return compare(a, full_on(a.context(), static_cast<T>(static_cast<bool>(s))),          \
-                           detail::cl::compare_op::OP, "operator" #SYMBOL);                        \
+            return compare_value(a, static_cast<T>(static_cast<bool>(s)), detail::cl::compare_op::OP); \
         }                                                                                          \
         template<class S> requires std::is_arithmetic_v<S>                                         \
         friend mask_type operator SYMBOL(const S& s, const tensor& a) { return a SYMBOL s; }
@@ -437,7 +660,7 @@ namespace cognitive {
         COGNITIVE_CL_LOGIC(||, logical_or)
 #undef COGNITIVE_CL_LOGIC
         friend mask_type operator!(const tensor& a) {
-            return compare(a, full_on(a.context(), T{}), detail::cl::compare_op::equal, "operator!");
+            return compare_value(a, T{}, detail::cl::compare_op::equal);
         }
 
         // `&` `|` `^`: integers (and masks), keep the element type.
@@ -448,7 +671,7 @@ namespace cognitive {
         template<class S>                                                                          \
             requires (std::is_integral_v<T> && !properties::tensor_like<S> && std::convertible_to<S, T>) \
         friend tensor operator SYMBOL(const tensor& a, const S& s) {                               \
-            return a SYMBOL full_on(a.context(), detail::scalar_to<T>(s, "operator" #SYMBOL));     \
+            return zip_scalar(a, detail::scalar_to<T>(s, "operator" #SYMBOL), false, detail::cl::binary_op::OP); \
         }                                                                                          \
         template<class S>                                                                          \
             requires (std::is_integral_v<T> && !properties::tensor_like<S> && std::convertible_to<S, T>) \
@@ -464,10 +687,14 @@ namespace cognitive {
         mask_type all(std::ptrdiff_t dim, bool keepdim = false) const;
         mask_type any(std::ptrdiff_t dim, bool keepdim = false) const;
 
-        /// A copy with another element type, e.g. a mask to float: `(x > 0.f).astype<float>()`.
-        /// From integers only (no gradient involved).
+        /// A copy with another element type (integers, float, double), in device memory:
+        /// `(x > 0.f).astype<float>()`, `x.astype<std::int32_t>()`.
+        ///  - floating -> integer truncates toward zero and saturates at the limits of `U`; NaN gives 0.
+        ///  - integer -> narrower integer wraps.
+        ///  - `U == T` is `copy()`, so the gradient flows. Gradients do not cross element types: a tensor
+        ///    that requires grad is refused (in grad mode); use `detach().astype<U>()`.
         template<class U>
-        cognitive::tensor<U, cognitive::device::kind::opencl> astype() const requires std::is_integral_v<T>;
+        cognitive::tensor<U, cognitive::device::kind::opencl> astype() const;
 
         // ---- argmax / argmin, norms, joins, diag (tensor/opencl_ops.hpp) --
         index_type argmax() const { return arg_all(detail::cl::reduce_op::max, "argmax()"); }
@@ -513,13 +740,33 @@ namespace cognitive {
             const std::array<tensor, 2> parts{*this, other};
             return join(parts, dim, true, "stack()");
         }
+        // Many tensors at once: `*this` first, then `others`, in that order.
+        tensor cat(std::span<const tensor> others, std::ptrdiff_t dim = 0) const {
+            return join(with_self(others), dim, false, "cat()");
+        }
+        tensor cat(std::initializer_list<tensor> others, std::ptrdiff_t dim = 0) const {
+            return cat(std::span<const tensor>(others.begin(), others.size()), dim);
+        }
+        tensor stack(std::span<const tensor> others, std::ptrdiff_t dim = 0) const {
+            return join(with_self(others), dim, true, "stack()");
+        }
+        tensor stack(std::initializer_list<tensor> others, std::ptrdiff_t dim = 0) const {
+            return stack(std::span<const tensor>(others.begin(), others.size()), dim);
+        }
         tensor& cat_(const tensor& other, std::ptrdiff_t dim = 0) { return *this = cat(other, dim); }
+        tensor& cat_(std::span<const tensor> others, std::ptrdiff_t dim = 0) { return *this = cat(others, dim); }
+        tensor& cat_(std::initializer_list<tensor> others, std::ptrdiff_t dim = 0) { return *this = cat(others, dim); }
         tensor& stack_(const tensor& other, std::ptrdiff_t dim = 0) { return *this = stack(other, dim); }
+        tensor& stack_(std::span<const tensor> others, std::ptrdiff_t dim = 0) { return *this = stack(others, dim); }
+        tensor& stack_(std::initializer_list<tensor> others, std::ptrdiff_t dim = 0) { return *this = stack(others, dim); }
 
         /// numpy `diag`: 1-d gives a matrix with `v` on its `k`-th diagonal, 2-d gives that diagonal (a copy).
         static tensor diag(const tensor& v, std::ptrdiff_t k = 0);
         static tensor diag(std::initializer_list<T> values, std::ptrdiff_t k = 0) {
             return diag(from_flat({values.size()}, std::span<const T>(values.begin(), values.size())), k);
+        }
+        static tensor diag(std::initializer_list<T> values, std::ptrdiff_t k, autograd::requires_grad_t) {
+            return as_leaf(diag(values, k));
         }
 
         // ---- operators ----------------------------------------------------
@@ -530,14 +777,12 @@ namespace cognitive {
         template<class S>                                                                          \
             requires (!properties::tensor_like<S> && std::convertible_to<S, T>)                    \
         friend tensor operator SYMBOL(const tensor& a, const S& s) {                               \
-            return zip(a, full_on(a.context(), detail::scalar_to<T>(s, "operator" #SYMBOL)),       \
-                       detail::cl::binary_op::OP, "operator" #SYMBOL);                             \
+            return zip_scalar(a, detail::scalar_to<T>(s, "operator" #SYMBOL), false, detail::cl::binary_op::OP); \
         }                                                                                          \
         template<class S>                                                                          \
             requires (!properties::tensor_like<S> && std::convertible_to<S, T>)                    \
         friend tensor operator SYMBOL(const S& s, const tensor& a) {                               \
-            return zip(full_on(a.context(), detail::scalar_to<T>(s, "operator" #SYMBOL)), a,       \
-                       detail::cl::binary_op::OP, "operator" #SYMBOL);                             \
+            return zip_scalar(a, detail::scalar_to<T>(s, "operator" #SYMBOL), true, detail::cl::binary_op::OP); \
         }                                                                                          \
         tensor& operator SYMBOL##=(const tensor& rhs) {                                            \
             return zip_(rhs, detail::cl::binary_op::OP, "operator" #SYMBOL "=");                   \
@@ -545,7 +790,8 @@ namespace cognitive {
         template<class S>                                                                          \
             requires (!properties::tensor_like<S> && std::convertible_to<S, T>)                    \
         tensor& operator SYMBOL##=(const S& s) {                                                   \
-            return *this SYMBOL##= full_on(context(), detail::scalar_to<T>(s, "operator" #SYMBOL "=")); \
+            return zip_scalar_(detail::scalar_to<T>(s, "operator" #SYMBOL "="), detail::cl::binary_op::OP, \
+                               "operator" #SYMBOL "=");                                            \
         }
 
         COGNITIVE_CL_OPERATOR(+, add)
@@ -589,6 +835,10 @@ namespace cognitive {
                 return out;
             }
             const auto n = [](std::size_t v) { return static_cast<cl_ulong>(v); };
+            if (run_matmul_tiled(other, plan, out)) {
+                record_matmul(out, other);
+                return out;
+            }
             detail::cl::kernel<T>(context(), "matmul").run(
                 out.size_, *data_, *other.data_, *out.data_, static_cast<cl_uint>(plan.batch.size()),
                 pack(plan.batch), pack(plan.a_batch_stride), pack(plan.b_batch_stride),
@@ -628,6 +878,7 @@ namespace cognitive {
         template<typename, cognitive::device::kind> friend class tensor;   // results of another element type
 
         static mask_type compare(const tensor& a, const tensor& b, detail::cl::compare_op op, std::string_view where);
+        static mask_type compare_value(const tensor& a, const T& s, detail::cl::compare_op op);
         template<class S>
         static mask_type compare_scalar(const tensor& a, const S& s, detail::cl::compare_op op, std::string_view where);
         index_type arg_all(detail::cl::reduce_op op, std::string_view where) const;
@@ -636,6 +887,7 @@ namespace cognitive {
 
         // Backward rules (autograd/opencl.hpp). Each does nothing unless the operation has to be recorded.
         void record_unary(tensor& out, detail::cl::unary_op op) const;
+        static void record_scalar(tensor& out, const tensor& a, const T& s, bool reversed, detail::cl::binary_op op);
         static void record_binary(tensor& out, const tensor& a, const tensor& b, detail::cl::binary_op op);
         void record_view(tensor& out, const geometry& target, std::string_view name) const;
         void record_copy(tensor& out) const;
@@ -645,6 +897,13 @@ namespace cognitive {
         void record_reduce_dim(tensor& out, std::size_t d, bool keepdim, detail::cl::reduce_op op, bool mean) const;
         static tensor sum_to(tensor g, const shape_t& target);
 
+        std::vector<tensor> with_self(std::span<const tensor> others) const {
+            std::vector<tensor> parts;
+            parts.reserve(others.size() + 1);
+            parts.push_back(*this);
+            parts.insert(parts.end(), others.begin(), others.end());
+            return parts;
+        }
         static tensor as_leaf(tensor t) {
             t.set_requires_grad(true);
             return t;
@@ -656,8 +915,8 @@ namespace cognitive {
             tensor out(*this);
             {
                 const autograd::no_grad_guard guard;
-                if (lo) out = out.maximum(full_on(context(), *lo));
-                if (hi) out = out.minimum(full_on(context(), *hi));
+                if (lo) out = zip_scalar(out, *lo, false, detail::cl::binary_op::maximum);
+                if (hi) out = zip_scalar(out, *hi, false, detail::cl::binary_op::minimum);
             }
             record_clamp(out, lo, hi);
             return out;
@@ -714,15 +973,20 @@ namespace cognitive {
         }
 
         template<class... Idx>
+        std::size_t index_position(const Idx&... idx) const {
+            const std::array<std::ptrdiff_t, sizeof...(Idx)> at{static_cast<std::ptrdiff_t>(idx)...};
+            shape::require_index_count(at.size(), geo_.shape, "operator()");
+            std::size_t position = geo_.offset;
+            for (std::size_t d = 0; d < at.size(); ++d) {
+                position += shape::normalize_index(at[d], geo_.shape[d], d, "operator()") * geo_.stride[d];
+            }
+            return position;
+        }
+
+        template<class... Idx>
         auto index_with(bool read_only, const Idx&... idx) const {
             if constexpr ((detail::integer_index<Idx> && ...)) {
-                const std::array<std::ptrdiff_t, sizeof...(Idx)> at{static_cast<std::ptrdiff_t>(idx)...};
-                shape::require_index_count(at.size(), geo_.shape, "operator()");
-                std::size_t position = geo_.offset;
-                for (std::size_t d = 0; d < at.size(); ++d) {
-                    position += shape::normalize_index(at[d], geo_.shape[d], d, "operator()") * geo_.stride[d];
-                }
-                return element(position);
+                return element(index_position(idx...));
             } else {
                 const std::array<shape::index_spec, sizeof...(Idx)> specs{detail::to_spec(idx)...};
                 return derive([&](const geometry& g) { return shape::index_view(g, specs, "operator()"); },
@@ -754,6 +1018,12 @@ namespace cognitive {
         static void run_unary(const tensor& a, tensor& out, detail::cl::unary_op op) {
             if (out.size_ == 0) return;
             const shape_t a_stride = shape::broadcast_stride(a.shape(), a.stride(), out.shape(), "tensor<opencl>");
+            if (detail::cl::same_packing(out.shape(), a_stride, out.stride())) {
+                detail::cl::kernel<T>(out.context(), "unary_flat", static_cast<int>(op)).run(
+                    out.size_, *a.data_, *out.data_, static_cast<cl_ulong>(a.offset()),
+                    static_cast<cl_ulong>(out.offset()));
+                return;
+            }
             detail::cl::kernel<T>(out.context(), "unary", static_cast<int>(op)).run(
                 out.size_, *a.data_, *out.data_, static_cast<cl_uint>(out.ndim()), pack(out.shape()),
                 pack(a_stride), static_cast<cl_ulong>(a.offset()),
@@ -765,12 +1035,48 @@ namespace cognitive {
             const shape_t a_stride = shape::broadcast_stride(a.shape(), a.stride(), out.shape(), where);
             const shape_t b_stride = shape::broadcast_stride(b.shape(), b.stride(), out.shape(), where);
             if (out.size_ == 0) return;
+            if (detail::cl::same_packing(out.shape(), a_stride, out.stride())
+                && detail::cl::same_packing(out.shape(), b_stride, out.stride())) {
+                detail::cl::kernel<T>(out.context(), "binary_flat", static_cast<int>(op)).run(
+                    out.size_, *a.data_, *b.data_, *out.data_, static_cast<cl_ulong>(a.offset()),
+                    static_cast<cl_ulong>(b.offset()), static_cast<cl_ulong>(out.offset()));
+                return;
+            }
             detail::cl::kernel<T>(out.context(), "binary", static_cast<int>(op)).run(
                 out.size_, *a.data_, *b.data_, *out.data_, static_cast<cl_uint>(out.ndim()), pack(out.shape()),
                 pack(a_stride), static_cast<cl_ulong>(a.offset()),
                 pack(b_stride), static_cast<cl_ulong>(b.offset()),
                 pack(out.stride()), static_cast<cl_ulong>(out.offset()));
         }
+
+        public:
+        // ---- for kernels of other modules ----------------------------------
+        /// Uninitialised tensor on the given context.
+        static tensor empty_on(const context_type& ctx, shape_t shape,
+                               cognitive::layout lay = cognitive::layout::row_major) {
+            return tensor(ctx, std::move(shape), lay);
+        }
+        /// Row-major tensor on the given context holding `values`.
+        static tensor from_flat_on(const context_type& ctx, shape_t shape, const std::vector<T>& values) {
+            tensor out(ctx, std::move(shape), cognitive::layout::row_major);
+            if (values.size() != out.size_) {
+                log::raise<log::code::opencl_usage>("from_flat_on()", "the values do not match the shape");
+            }
+            if (out.size_ != 0) out.data_->write(values);
+            return out;
+        }
+        /// Row-major copy at offset 0, outside the autograd graph: what a kernel can index directly.
+        tensor packed() const {
+            tensor out(context(), geo_.shape, cognitive::layout::row_major);
+            run_unary(*this, out, detail::cl::unary_op::identity);
+            return out;
+        }
+        /// The buffer behind this tensor, for kernels. The elements start at `offset()`.
+        const cognitive::device::opencl::buffer<T>& cl_buffer() const {
+            require_storage("cl_buffer()");
+            return *data_;
+        }
+        private:
 
         tensor map(detail::cl::unary_op op) const {
             tensor out(context(), geo_.shape, cognitive::layout::row_major);
@@ -805,6 +1111,80 @@ namespace cognitive {
             return *this;
         }
 
+        /// Queues `out = op(a, s)`, or `op(s, a)` when `reversed`; `a` broadcasts to the shape of `out`.
+        static void run_scalar(const tensor& a, const T& s, bool reversed, tensor& out, detail::cl::binary_op op) {
+            if (out.size_ == 0) return;
+            const shape_t a_stride = shape::broadcast_stride(a.shape(), a.stride(), out.shape(), "tensor<opencl>");
+            const cl_uint flip = reversed ? 1 : 0;
+            if (detail::cl::same_packing(out.shape(), a_stride, out.stride())) {
+                detail::cl::kernel<T>(out.context(), "binary_scalar_flat", static_cast<int>(op)).run(
+                    out.size_, *a.data_, s, flip, *out.data_, static_cast<cl_ulong>(a.offset()),
+                    static_cast<cl_ulong>(out.offset()));
+                return;
+            }
+            detail::cl::kernel<T>(out.context(), "binary_scalar", static_cast<int>(op)).run(
+                out.size_, *a.data_, s, flip, *out.data_, static_cast<cl_uint>(out.ndim()), pack(out.shape()),
+                pack(a_stride), static_cast<cl_ulong>(a.offset()), pack(out.stride()),
+                static_cast<cl_ulong>(out.offset()));
+        }
+        static tensor zip_scalar(const tensor& a, const T& s, bool reversed, detail::cl::binary_op op) {
+            tensor out(a.context(), a.shape(), cognitive::layout::row_major);
+            run_scalar(a, s, reversed, out, op);
+            record_scalar(out, a, s, reversed, op);
+            return out;
+        }
+        tensor& zip_scalar_(const T& s, detail::cl::binary_op op, std::string_view where) {
+            require_in_place(where);
+            data_->mark_modified();
+            run_scalar(*this, s, false, *this, op);
+            return *this;
+        }
+
+        /// Runs the tiled kernel on a GPU / accelerator (or with COGNITIVE_OPENCL_MATMUL=tiled) when the
+        /// matrices are large enough and the device allows the work-group; the
+        /// largest of 16 x 16, 8 x 8, 4 x 4 that fits. Small products use the simple kernel.
+        bool run_matmul_tiled(const tensor& other, const detail::matmul_plan& plan, tensor& out) const {
+            if (plan.M < 4 || plan.N < 4 || plan.K < 4 || out.size_ < (std::size_t{1} << 14) / plan.K) return false;
+            // A CPU device has caches and no separate local memory: tiling only adds copies there.
+            const char* forced = std::getenv("COGNITIVE_OPENCL_MATMUL");
+            if (detail::cl::is_cpu_device(*context()) && !(forced && std::string_view(forced) == "tiled")) return false;
+            const auto n = [](std::size_t v) { return static_cast<cl_ulong>(v); };
+            for (std::size_t side : {16, 8, 4}) {
+                if (2 * side * side * sizeof(T) > context()->device().local_memory) continue;
+                auto& task = detail::cl::kernel<T>(context(), "matmul_tiled", 0, " -DTS=" + std::to_string(side));
+                if (task.max_group_size() < side * side) continue;
+                const auto up = [side](std::size_t v) { return (v + side - 1) / side * side; };
+                const cognitive::device::opencl::local_memory tile{side * side * sizeof(T)};
+                task.run_groups(
+                    {up(plan.N), up(plan.M), out.size_ / (plan.M * plan.N)}, {side, side, 1},
+                    *data_, *other.data_, *out.data_, static_cast<cl_uint>(plan.batch.size()),
+                    pack(plan.batch), pack(plan.a_batch_stride), pack(plan.b_batch_stride),
+                    n(plan.N), n(plan.K), n(plan.M),
+                    n(offset()), n(plan.a_row), n(plan.a_col),
+                    n(other.offset()), n(plan.b_row), n(plan.b_col), tile, tile);
+                return true;
+            }
+            return false;
+        }
+
+        static cl_ulong next_key() {
+            const std::lock_guard<std::mutex> lock(cognitive::random::engine_mutex());
+            return static_cast<cl_ulong>(cognitive::random::engine()());
+        }
+        /// `out[i] = start + i * step`, except element `last`, which is `stop`.
+        void run_range(const T& stop, long double start, long double step, cl_ulong last) {
+            const auto& extensions = context()->device().extensions;
+            if (std::is_same_v<T, double> || extensions.find("cl_khr_fp64") != std::string::npos) {
+                const std::string wide = std::is_same_v<T, double> ? " -DWIDE=double"
+                                                                   : " -DWIDE=double -DCOGNITIVE_WIDE_FP64";
+                detail::cl::kernel<T>(context(), "range", 0, wide).run(
+                    size_, *data_, static_cast<double>(start), static_cast<double>(step), last, stop);
+            } else {
+                detail::cl::kernel<T>(context(), "range").run(
+                    size_, *data_, static_cast<T>(start), static_cast<T>(step), last, stop);
+            }
+        }
+
         tensor reduce_all(detail::cl::reduce_op op, std::size_t divisor) const {
             tensor out(context(), shape_t{}, cognitive::layout::row_major);
             if (size_ == 0) {
@@ -813,16 +1193,34 @@ namespace cognitive {
                 record_reduce(out, op, divisor);
                 return out;
             }
-            const std::size_t groups = std::min<std::size_t>(size_, 256);
-            tensor part(context(), shape_t{groups}, cognitive::layout::row_major);
-            detail::cl::kernel<T>(context(), "reduce_chunks", static_cast<int>(op)).run(
-                groups, *data_, *part.data_, static_cast<cl_uint>(ndim()), pack(geo_.shape), pack(geo_.stride),
+            // Level 1 splits the elements over the whole device, later levels shrink the parts until one
+            // work-item can finish them.
+            std::size_t width = std::min(size_, detail::cl::reduction_width(*context()));
+            tensor part(context(), shape_t{width}, cognitive::layout::row_major);
+            const char* first = detail::cl::is_cpu_device(*context()) ? "reduce_chunks" : "reduce_strided";
+            detail::cl::kernel<T>(context(), first, static_cast<int>(op)).run(
+                width, *data_, *part.data_, static_cast<cl_uint>(ndim()), pack(geo_.shape), pack(geo_.stride),
                 static_cast<cl_ulong>(geo_.offset), static_cast<cl_ulong>(size_));
+            while (width > 256) {
+                const std::size_t next = (width + 31) / 32;
+                tensor smaller(context(), shape_t{next}, cognitive::layout::row_major);
+                detail::cl::kernel<T>(context(), "reduce_chunks", static_cast<int>(op)).run(
+                    next, *part.data_, *smaller.data_, cl_uint{1}, pack(part.shape()), pack(part.stride()),
+                    cl_ulong{0}, static_cast<cl_ulong>(width));
+                part = std::move(smaller);
+                width = next;
+            }
             detail::cl::kernel<T>(context(), "reduce_lanes", static_cast<int>(op)).run(
                 1, *part.data_, *out.data_, cl_uint{0}, pack({}), pack({}), cl_ulong{0},
-                static_cast<cl_ulong>(groups), cl_ulong{1}, static_cast<cl_ulong>(divisor));
+                static_cast<cl_ulong>(width), cl_ulong{1}, static_cast<cl_ulong>(divisor));
             record_reduce(out, op, divisor);
             return out;
+        }
+
+        /// Work-items per lane: 1 unless there are too few lanes to keep the device busy.
+        std::size_t lane_chunks(std::size_t lanes, std::size_t extent) const {
+            if (lanes == 0 || extent < 64) return 1;
+            return std::max<std::size_t>(1, std::min(detail::cl::reduction_width(*context()) / lanes, extent / 32));
         }
 
         tensor reduce_dim(std::ptrdiff_t dim, bool keepdim, detail::cl::reduce_op op, bool mean,
@@ -840,6 +1238,16 @@ namespace cognitive {
             tensor out(context(), std::move(out_shape), cognitive::layout::row_major);
             if (mean && extent == 0) {
                 out.fill(std::numeric_limits<T>::quiet_NaN());
+            } else if (const std::size_t chunks = lane_chunks(out.size_, extent); chunks > 1) {
+                // Few long lanes: each one is split over several work-items.
+                tensor part(context(), shape_t{out.size_ * chunks}, cognitive::layout::row_major);
+                detail::cl::kernel<T>(context(), "reduce_lane_chunks", static_cast<int>(op)).run(
+                    part.size_, *data_, *part.data_, static_cast<cl_uint>(kept_shape.size()), pack(kept_shape),
+                    pack(kept_stride), static_cast<cl_ulong>(geo_.offset), static_cast<cl_ulong>(extent),
+                    static_cast<cl_ulong>(geo_.stride[d]), static_cast<cl_ulong>(chunks));
+                detail::cl::kernel<T>(context(), "reduce_lanes", static_cast<int>(op)).run(
+                    out.size_, *part.data_, *out.data_, cl_uint{1}, pack({out.size_}), pack({chunks}), cl_ulong{0},
+                    static_cast<cl_ulong>(chunks), cl_ulong{1}, static_cast<cl_ulong>(mean ? extent : 1));
             } else if (out.size_ > 0) {
                 detail::cl::kernel<T>(context(), "reduce_lanes", static_cast<int>(op)).run(
                     out.size_, *data_, *out.data_, static_cast<cl_uint>(kept_shape.size()), pack(kept_shape),

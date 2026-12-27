@@ -24,7 +24,7 @@ namespace cognitive::detail::cl {
     enum class unary_op {
         identity, neg, abs, sign, square, sqrt, exp, log, floor, ceil, trunc, round,
         sin, cos, tan, asin, acos, atan, sinh, cosh, tanh, asinh, acosh, atanh,
-        cbrt, rsqrt, reciprocal, log2, log10, exp2
+        cbrt, rsqrt, reciprocal, log2, log10, exp2, erf
     };
     enum class binary_op {
         add, sub, mul, div, maximum, minimum, pow,
@@ -63,8 +63,9 @@ namespace cognitive::detail::cl {
     }
 
     template<class T>
-    device::opencl::task& kernel(const std::shared_ptr<device::opencl::context>& ctx, const char* name, int op = 0) {
-        std::string options = std::string("-DT=") + type_name<T>() + " -DOP=" + std::to_string(op);
+    device::opencl::task& kernel(const std::shared_ptr<device::opencl::context>& ctx, const char* name, int op = 0,
+                                 const std::string& extra = {}) {
+        std::string options = std::string("-DT=") + type_name<T>() + " -DOP=" + std::to_string(op) + extra;
         if constexpr (std::is_floating_point_v<T>) options += " -DCOGNITIVE_FLOATING";
         if constexpr (std::is_same_v<T, double>) options += " -DCOGNITIVE_FP64";
         return device::opencl::cached_task(ctx, "tensor.cl", name, options);
@@ -76,7 +77,52 @@ namespace cognitive::detail::cl {
         std::string options = std::string("-DT=") + type_name<From>() + " -DOP=0 -DU=" + type_name<To>();
         if constexpr (std::is_floating_point_v<From>) options += " -DCOGNITIVE_FLOATING";
         if constexpr (std::is_same_v<From, double> || std::is_same_v<To, double>) options += " -DCOGNITIVE_FP64";
+        // An out-of-range floating value saturates instead of being undefined.
+        if constexpr (std::is_floating_point_v<From> && std::is_integral_v<To>) {
+            options += std::string(" -DCONVERT_SAT=convert_") + type_name<To>() + "_sat";
+        }
         return device::opencl::cached_task(ctx, "tensor.cl", "convert", options);
+    }
+
+    /// True when element i (row-major number) of the view is at `offset + i`.
+    inline bool row_packed(const shape_t& shape, const shape_t& stride) noexcept {
+        std::size_t next = 1;
+        for (std::size_t d = shape.size(); d-- > 0;) {
+            if (shape[d] != 1 && stride[d] != next) return false;
+            next *= shape[d];
+        }
+        return true;
+    }
+
+    /// True when `stride` walks `shape` exactly as `out` does and `out` is packed (row- or column-major):
+    /// element k of the memory block is then the same logical element in both.
+    inline bool same_packing(const shape_t& shape, const shape_t& stride, const shape_t& out) noexcept {
+        bool row = true, column = true;
+        std::size_t next = 1;
+        for (std::size_t d = shape.size(); d-- > 0;) {
+            if (shape[d] == 1) continue;
+            if (stride[d] != out[d]) return false;
+            row = row && out[d] == next;
+            next *= shape[d];
+        }
+        next = 1;
+        for (std::size_t d = 0; d < shape.size(); ++d) {
+            if (shape[d] == 1) continue;
+            column = column && out[d] == next;
+            next *= shape[d];
+        }
+        return row || column;
+    }
+
+    inline bool is_cpu_device(const device::opencl::context& ctx) noexcept {
+        return (ctx.device().type & CL_DEVICE_TYPE_CPU) != 0;
+    }
+
+    /// How many work-items a reduction is split over: enough to fill the device.
+    inline std::size_t reduction_width(const device::opencl::context& ctx) noexcept {
+        const std::size_t units = ctx.device().compute_units;
+        const std::size_t wanted = units * (is_cpu_device(ctx) ? 16 : 256);
+        return wanted < 256 ? 256 : (wanted > 16384 ? 16384 : wanted);
     }
 
     /// Shape or strides as a `ulong8` kernel argument.

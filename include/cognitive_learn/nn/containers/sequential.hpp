@@ -36,18 +36,26 @@
 #include <vector>
 
 namespace cognitive::learn::nn {
+    namespace detail {
+        template<class First, class...>
+        inline constexpr device::kind first_device_v = device_of_v<First>;
+    }
+
     /**
      * @brief Chains layers in the order given.
      * @tparam T       element type of every tensor in the chain.
      * @tparam Layers  layer types, each with `value_type == T` and satisfying `layer_like<L, T>`.
      */
     template<class T, class... Layers>
-    class sequential : public module<sequential<T, Layers...>, T> {
+    class sequential : public module<sequential<T, Layers...>, T, detail::first_device_v<Layers...>> {
+        using base = module<sequential<T, Layers...>, T, detail::first_device_v<Layers...>>;
+        static constexpr device::kind D = detail::first_device_v<Layers...>;
         static_assert(sizeof...(Layers) > 0, "sequential needs at least one layer");
         static_assert((std::same_as<typename Layers::value_type, T> && ...),
                       "every layer in sequential<T, ...> must use the same element type T");
-        static_assert((layer_like<Layers, T> && ...),
-                      "every layer must provide forward(const tensor<T>&) and collect_parameters(out)");
+        static_assert(((device_of_v<Layers> == D) && ...), "every layer must be on the same device");
+        static_assert((layer_like<Layers, T, D> && ...),
+                      "every layer must provide forward(const tensor<T, D>&) and collect_parameters(out)");
 
         public:
         /// Element type of the chain.
@@ -57,22 +65,22 @@ namespace cognitive::learn::nn {
         explicit sequential(Layers... layers) : layers_(std::move(layers)...) {}
 
         /// Runs `x` through every layer in order.
-        tensor<T> forward(const tensor<T>& x) {
+        tensor<T, D> forward(const tensor<T, D>& x) {
             return std::apply([&](auto&... layer) {
-                tensor<T> y = x;
+                tensor<T, D> y = x;
                 ((y = layer(y)), ...);
                 return y;
             }, layers_);
         }
 
         /// Appends the trainable tensors of every layer, in layer order.
-        void collect_parameters(std::vector<tensor<T>*>& out) {
+        void collect_parameters(std::vector<tensor<T, D>*>& out) {
             std::apply([&](auto&... layer) { (layer.collect_parameters(out), ...); }, layers_);
         }
 
         /// Training or evaluation mode for the chain: passed on to every layer that has modes.
         void train(bool mode = true) {
-            module<sequential<T, Layers...>, T>::train(mode);
+            base::train(mode);
             std::apply([&](auto&... layer) { (set_training(layer, mode), ...); }, layers_);
         }
 
@@ -86,13 +94,6 @@ namespace cognitive::learn::nn {
 
         /// Number of layers in the chain.
         static constexpr std::size_t size() noexcept { return sizeof...(Layers); }
-
-        /// Total count of trainable scalars over all layers.
-        std::size_t num_parameters() {
-            std::size_t n = 0;
-            for (const tensor<T>* p : this->parameters()) n += p->size();
-            return n;
-        }
 
         private:
         std::tuple<Layers...> layers_;

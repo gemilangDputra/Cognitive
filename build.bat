@@ -53,7 +53,7 @@ set "TRY_PREFIX=COGNITIVE_TRY_INSTALL"
 set "FORCE_PREFIX=COGNITIVE_FORCE_INSTALL"
 
 rem Whitelists used to validate user input (space separated).
-set "SUPPORTED_USE=blas lapack eigen onednn vision learn wave"
+set "SUPPORTED_USE=blas lapack eigen onednn opencl vision learn wave"
 set "SUPPORTED_INSTALL=all spdlog stb_image eigen blas lapack onednn ffmpeg sndfile"
 set "SUPPORTED_FORCE=all spdlog stb_image eigen blas lapack onednn ffmpeg sndfile"
 set "SUPPORTED_ROOT=spdlog stb_image eigen blas lapack onednn ffmpeg sndfile"
@@ -226,7 +226,7 @@ rem Only pass -G when the user picked a generator.
 if defined GENERATOR set "CMAKE_ARGS=!CMAKE_ARGS! -G "!GENERATOR!""
 
 rem --use-dependency becomes -DCOGNITIVE_USE_NAME=ON
-rem Enables BLAS, LAPACK, Eigen, oneDNN, or the Vision, Learn or Wave module.
+rem Enables BLAS, LAPACK, Eigen, oneDNN, OpenCL, or the Vision, Learn or Wave module.
 if defined USE_DEPENDENCY (
     for %%D in ("!USE_DEPENDENCY:,=" "!") do (
         call :to_upper "%%~D"
@@ -458,11 +458,12 @@ echo(
 echo DEPENDENCY SELECTION:
 echo     --use-dependency ^<dependency1,dependency2,...^>
 echo         Enable dependencies / modules in the build.
-echo         Supported: blas, lapack, eigen, onednn, vision, learn, wave
+echo         Supported: blas, lapack, eigen, onednn, opencl, vision, learn, wave
 echo(
 echo         Examples:
 echo             --use-dependency blas,lapack
 echo             --use-dependency blas,eigen,vision
+echo             --use-dependency opencl
 echo             --use-dependency learn,vision
 echo(
 echo BUILD TARGETS:

@@ -34,8 +34,8 @@
 
 namespace cognitive::learn::loss {
     /// Binary cross-entropy for probabilities. `prediction` must already be in (0, 1).
-    template<typename T>
-    tensor<T> binary_cross_entropy(const tensor<T>& prediction, const tensor<T>& target,
+    template<typename T, device::kind D = device::kind::cpu>
+    tensor<T, D> binary_cross_entropy(const tensor<T, D>& prediction, const tensor<T, D>& target,
                                    reduction how = reduction::mean) {
         if (prediction.shape() != target.shape()) {
             log::raise<log::code::loss_shape_mismatch>("binary_cross_entropy()",
@@ -44,15 +44,15 @@ namespace cognitive::learn::loss {
         }
 
         const T eps = cognitive::properties::epsilon<T>();
-        const tensor<T> p = cognitive::clamp(prediction, eps, T{1} - eps);
-        const tensor<T> one = tensor<T>::ones_like(target);
-        const tensor<T> per_element = -(target * p.log() + (one - target) * (one - p).log());
+        const tensor<T, D> p = prediction.clamp(eps, T{1} - eps);
+        const tensor<T, D> one = tensor<T, D>::ones_like(target);
+        const tensor<T, D> per_element = -(target * p.log() + (one - target) * (one - p).log());
         return detail::apply_reduction(per_element, how, "binary_cross_entropy");
     }
 
     /// Binary cross-entropy for raw scores (logits), using the numerically stable form.
-    template<typename T>
-    tensor<T> binary_cross_entropy_with_logits(const tensor<T>& logits, const tensor<T>& target,
+    template<typename T, device::kind D = device::kind::cpu>
+    tensor<T, D> binary_cross_entropy_with_logits(const tensor<T, D>& logits, const tensor<T, D>& target,
                                                reduction how = reduction::mean) {
         if (logits.shape() != target.shape()) {
             log::raise<log::code::loss_shape_mismatch>("binary_cross_entropy_with_logits()",
@@ -61,10 +61,10 @@ namespace cognitive::learn::loss {
         }
 
         // max(z, 0) = (z + |z|) / 2, so no separate max is needed.
-        const tensor<T> abs_z = logits.abs();
-        const tensor<T> relu_z = (logits + abs_z) * T{0.5};
-        const tensor<T> softplus = ((-abs_z).exp() + T{1}).log();
-        const tensor<T> per_element = relu_z - logits * target + softplus;
+        const tensor<T, D> abs_z = logits.abs();
+        const tensor<T, D> relu_z = (logits + abs_z) * T{0.5};
+        const tensor<T, D> softplus = ((-abs_z).exp() + T{1}).log();
+        const tensor<T, D> per_element = relu_z - logits * target + softplus;
         return detail::apply_reduction(per_element, how, "binary_cross_entropy_with_logits");
     }
 }

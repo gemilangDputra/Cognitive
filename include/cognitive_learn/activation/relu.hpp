@@ -28,3 +28,19 @@ namespace cognitive::learn::activation {
                                                 [](const T& x, const T&) { return T{} < x ? T{1} : T{}; });
     }
 }
+
+namespace cognitive::learn::activation {
+    /// OpenCL form. The backend argument is ignored.
+    template<backend::selector B = backend::automatic, typename T> requires properties::can_float_math<T>
+    tensor<T, device::kind::opencl> relu(const tensor<T, device::kind::opencl>& a) {
+        tensor<T, device::kind::opencl> out = a.detach().maximum(T{0});
+        if (autograd::needs_graph(a)) {
+            autograd::record(out, "Relu", std::array{&a}, {&a, nullptr}, [x = a.detach(), y = out.detach()](const tensor<T, device::kind::opencl>& g) {
+                autograd::grad_list<T, device::kind::opencl> r;
+                r.emplace_back(g * (x > T{0}).template astype<T>());
+                return r;
+            });
+        }
+        return out;
+    }
+}

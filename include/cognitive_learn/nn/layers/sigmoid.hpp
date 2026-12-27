@@ -13,10 +13,9 @@
 #include <vector>
 
 namespace cognitive::learn::nn {
-    template<class T>
-    class sigmoid : public module<sigmoid<T>, T> {
+    template<class T, device::kind V = device::kind::cpu>
+    class sigmoid : public stateless_module<sigmoid<T, V>, T, V> {
         public:
-        tensor<T> forward(const tensor<T>& x) { return activation::sigmoid(x); }
-        void collect_parameters(std::vector<tensor<T>*>&) {}
+        tensor<T, V> forward(const tensor<T, V>& x) { return activation::sigmoid(x); }
     };
 }

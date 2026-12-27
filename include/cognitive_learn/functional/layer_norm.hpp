@@ -30,15 +30,15 @@
 namespace cognitive::learn::functional {
 
     /// Normalizes the last `normalized_shape.size()` dimensions of `x`; no scale and no shift.
-    template<typename T> requires properties::can_float_math<T>
-    tensor<T> layer_norm(const tensor<T>& x, const shape_t& normalized_shape, double eps = 1e-5) {
+    template<typename T, device::kind D = device::kind::cpu> requires properties::can_float_math<T>
+    tensor<T, D> layer_norm(const tensor<T, D>& x, const shape_t& normalized_shape, double eps = 1e-5) {
         return detail::normalize_over<T>(x, detail::trailing_dims(x, normalized_shape), nullptr, nullptr, eps);
     }
 
     /// The same, then `* weight + bias` (both of shape `normalized_shape`).
-    template<typename T> requires properties::can_float_math<T>
-    tensor<T> layer_norm(const tensor<T>& x, const shape_t& normalized_shape, const tensor<T>& weight,
-                         const tensor<T>& bias, double eps = 1e-5) {
+    template<typename T, device::kind D = device::kind::cpu> requires properties::can_float_math<T>
+    tensor<T, D> layer_norm(const tensor<T, D>& x, const shape_t& normalized_shape, const tensor<T, D>& weight,
+                         const tensor<T, D>& bias, double eps = 1e-5) {
         const auto dims = detail::trailing_dims(x, normalized_shape);
         detail::require_shape(weight, normalized_shape, "weight");
         detail::require_shape(bias, normalized_shape, "bias");

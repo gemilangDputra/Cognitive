@@ -53,7 +53,7 @@ TRY_PREFIX="COGNITIVE_TRY_INSTALL"
 FORCE_PREFIX="COGNITIVE_FORCE_INSTALL"
 
 # Whitelists used to validate user input.
-SUPPORTED_USE=(blas lapack eigen onednn vision learn wave)
+SUPPORTED_USE=(blas lapack eigen onednn opencl vision learn wave)
 # Large libraries (blas, lapack, onednn, ffmpeg) can be built from source too, but it takes long.
 SUPPORTED_INSTALL=(all spdlog stb_image eigen blas lapack onednn ffmpeg sndfile)
 SUPPORTED_FORCE=(all spdlog stb_image eigen blas lapack onednn ffmpeg sndfile)
@@ -117,11 +117,12 @@ DEPENDENCY INSTALLATION:
 DEPENDENCY SELECTION:
     --use-dependency <dependency1,dependency2,...>
         Enable dependencies / modules in the build.
-        Supported: blas, lapack, eigen, onednn, vision, learn, wave
+        Supported: blas, lapack, eigen, onednn, opencl, vision, learn, wave
 
         Examples:
             --use-dependency blas,lapack
             --use-dependency blas,eigen,vision
+            --use-dependency opencl
             --use-dependency learn,vision
 
 BUILD TARGETS:
@@ -399,7 +400,7 @@ if [[ -n "$GENERATOR" ]]; then
 fi
 
 # --use-dependency -> -DCOGNITIVE_USE_<NAME>=ON
-# Enables BLAS, LAPACK, Eigen, oneDNN, or the Vision, Learn or Wave module.
+# Enables BLAS, LAPACK, Eigen, oneDNN, OpenCL, or the Vision, Learn or Wave module.
 for dep in "${USE_DEPENDENCY[@]+"${USE_DEPENDENCY[@]}"}"; do
     CMAKE_ARGS+=("-D${USE_PREFIX}_$(to_upper "$dep")=ON")
 done

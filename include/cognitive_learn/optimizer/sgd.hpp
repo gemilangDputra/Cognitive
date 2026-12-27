@@ -49,10 +49,11 @@ namespace cognitive::learn::optimizer {
     /**
      * @brief Stochastic gradient descent over a set of parameter tensors.
      * @tparam T element type of the parameters.
+     * @tparam D device of the parameters, `device::kind::opencl` for OpenCL tensors.
      */
-    template<typename T>
-    class sgd : public optimizer_base<sgd<T>, T, sgd_config<T>> {
-        using base = optimizer_base<sgd<T>, T, sgd_config<T>>;
+    template<typename T, device::kind D = device::kind::cpu>
+    class sgd : public optimizer_base<sgd<T, D>, T, sgd_config<T>, D> {
+        using base = optimizer_base<sgd<T, D>, T, sgd_config<T>, D>;
 
         public:
         /// @param config hyperparameters, copied and checked.
@@ -78,14 +79,14 @@ namespace cognitive::learn::optimizer {
         }
 
         /// The state tensors of parameter `k`: its velocity, when the momentum is not zero. Used by `save`.
-        std::vector<state_slot<T>> export_state(std::size_t k) const {
-            std::vector<state_slot<T>> slots;
-            if (velocity_[k]) slots.push_back(state_slot<T>{"velocity", *velocity_[k]});
+        std::vector<state_slot<T, D>> export_state(std::size_t k) const {
+            std::vector<state_slot<T, D>> slots;
+            if (velocity_[k]) slots.push_back(state_slot<T, D>{"velocity", *velocity_[k]});
             return slots;
         }
 
         /// Checks `slots` against the parameters and `config`, then replaces the velocities. Used by `load`.
-        void import_state(const sgd_config<T>& config, std::vector<std::vector<state_slot<T>>>& slots, std::string_view source) {
+        void import_state(const sgd_config<T>& config, std::vector<std::vector<state_slot<T, D>>>& slots, std::string_view source) {
             check(config);
             const bool has_velocity = config.momentum != T{0};
             for (std::size_t k = 0; k < this->params_.size(); ++k) {
@@ -109,10 +110,10 @@ namespace cognitive::learn::optimizer {
          * @brief Registers a parameter. With nonzero momentum, also allocates its zero velocity.
          * @param param parameter tensor, usually one with `requires_grad`.
          */
-        void add_param(tensor<T>& param) {
+        void add_param(tensor<T, D>& param) {
             base::add_param(param);
             if (this->config_.momentum != T{0}) {
-                velocity_.emplace_back(tensor<T>::zeros(param.shape()));
+                velocity_.emplace_back(tensor<T, D>::zeros(param.shape()));
             } else {
                 velocity_.emplace_back(std::nullopt);
             }
@@ -135,9 +136,9 @@ namespace cognitive::learn::optimizer {
             const bool nesterov = this->config_.nesterov;
 
             for (std::size_t k = 0; k < this->params_.size(); ++k) {
-                tensor<T>& p = *this->params_[k];
+                tensor<T, D>& p = *this->params_[k];
                 if (!p.grad()) continue;
-                tensor<T> g = this->clipped(*p.grad());
+                tensor<T, D> g = this->clipped(*p.grad());
                 if (wd != T{0}) g = g + p * wd;
 
                 if (mu == T{0}) {
@@ -145,7 +146,7 @@ namespace cognitive::learn::optimizer {
                     p -= g * lr;
                 } else {
                     // v = mu * v + g;  p = p - lr * v
-                    tensor<T>& v = *velocity_[k];
+                    tensor<T, D>& v = *velocity_[k];
                     v *= mu;
                     v += g;
                     if (nesterov) {
@@ -166,6 +167,6 @@ namespace cognitive::learn::optimizer {
         }
 
         /// One velocity per parameter, same index as `params_`. Empty when momentum is 0.
-        std::vector<std::optional<tensor<T>>> velocity_;
+        std::vector<std::optional<tensor<T, D>>> velocity_;
     };
 }

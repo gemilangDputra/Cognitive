@@ -81,6 +81,17 @@ namespace cognitive::device::opencl {
                                        0, nullptr, nullptr), "clEnqueueWriteBuffer");
         }
 
+        /// Queues `count` copies of `value` from element `first` on; returns without waiting.
+        void fill(std::size_t first, std::size_t count, const T& value) {
+            if (first > size_ || count > size_ - first) {
+                log::raise<log::code::opencl_usage>("buffer::fill()", "the range is outside the buffer");
+            }
+            if (count == 0) return;
+            check(clEnqueueFillBuffer(context_->queue(), memory_, &value, sizeof(T), first * sizeof(T),
+                                      count * sizeof(T), 0, nullptr, nullptr), "clEnqueueFillBuffer");
+            check(clFlush(context_->queue()), "clFlush");
+        }
+
         /// Waits for the queued tasks and copies the elements to the host.
         std::vector<T> read() const {
             std::vector<T> host(size_);

@@ -23,8 +23,8 @@
 
 namespace cognitive::learn::loss {
     /// Mean squared error between `prediction` and `target`, which must have the same shape.
-    template<typename T>
-    tensor<T> mse(const tensor<T>& prediction, const tensor<T>& target,
+    template<typename T, device::kind D = device::kind::cpu>
+    tensor<T, D> mse(const tensor<T, D>& prediction, const tensor<T, D>& target,
                   reduction how = reduction::mean) {
         if (prediction.shape() != target.shape()) {
             log::raise<log::code::loss_shape_mismatch>("mse()",
@@ -32,8 +32,8 @@ namespace cognitive::learn::loss {
                                                        cognitive::shape_text(target.shape()));
         }
 
-        const tensor<T> diff = prediction - target;
-        const tensor<T> squared = diff * diff;
+        const tensor<T, D> diff = prediction - target;
+        const tensor<T, D> squared = diff * diff;
         return detail::apply_reduction(squared, how, "mse");
     }
 }

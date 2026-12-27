@@ -24,6 +24,9 @@ namespace cognitive::device::opencl {
         std::string platform_name;
         std::string name;
         std::string version;   ///< e.g. "OpenCL 3.0 ..."
+        std::string extensions;
+        cl_uint compute_units = 1;
+        cl_ulong local_memory = 0;   ///< bytes of `__local` memory per work-group
     };
 
     namespace detail {
@@ -71,9 +74,14 @@ namespace cognitive::device::opencl {
                 d.platform = platform;
                 d.id = id;
                 check(clGetDeviceInfo(id, CL_DEVICE_TYPE, sizeof d.type, &d.type, nullptr), "clGetDeviceInfo");
+                check(clGetDeviceInfo(id, CL_DEVICE_MAX_COMPUTE_UNITS, sizeof d.compute_units, &d.compute_units, nullptr),
+                      "clGetDeviceInfo");
+                check(clGetDeviceInfo(id, CL_DEVICE_LOCAL_MEM_SIZE, sizeof d.local_memory, &d.local_memory, nullptr),
+                      "clGetDeviceInfo");
                 d.platform_name = platform_name;
                 d.name = text(CL_DEVICE_NAME);
                 d.version = text(CL_DEVICE_VERSION);
+                d.extensions = text(CL_DEVICE_EXTENSIONS);
                 found.push_back(std::move(d));
             }
         }

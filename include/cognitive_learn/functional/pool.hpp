@@ -20,25 +20,26 @@
 #include <cognitive/ops/reduce.hpp>
 #include <cognitive_learn/module.hpp>
 #include <cognitive_learn/kernel/impl/pool.hpp>
+#include <cognitive_learn/kernel/opencl/pool.hpp>
 
 namespace cognitive::learn::functional {
 
 #define COGNITIVE_LEARN_POOL_OPTIONS(NAME, D)                                                                \
-    template<backend::selector B = backend::automatic, typename T>                                           \
-    tensor<T> NAME(const tensor<T>& x, const cognitive::pool_options<D>& options) {                          \
+    template<backend::selector B = backend::automatic, typename T, device::kind V = device::kind::cpu>                                           \
+    tensor<T, V> NAME(const tensor<T, V>& x, const cognitive::pool_options<D>& options) {                          \
         return cognitive::NAME<B>(x, options);                                                               \
     }
 #define COGNITIVE_LEARN_MAX_POOL(NAME, D)                                                                    \
     COGNITIVE_LEARN_POOL_OPTIONS(NAME, D)                                                                    \
-    template<backend::selector B = backend::automatic, typename T>                                           \
-    tensor<T> NAME(const tensor<T>& x, std::size_t kernel, std::size_t stride = 0, std::size_t padding = 0,  \
+    template<backend::selector B = backend::automatic, typename T, device::kind V = device::kind::cpu>                                           \
+    tensor<T, V> NAME(const tensor<T, V>& x, std::size_t kernel, std::size_t stride = 0, std::size_t padding = 0,  \
                    std::size_t dilation = 1, bool ceil_mode = false) {                                       \
         return cognitive::NAME<B>(x, detail::uniform_pool_options<D>(kernel, stride, padding, dilation, ceil_mode)); \
     }
 #define COGNITIVE_LEARN_AVG_POOL(NAME, D)                                                                    \
     COGNITIVE_LEARN_POOL_OPTIONS(NAME, D)                                                                    \
-    template<backend::selector B = backend::automatic, typename T>                                           \
-    tensor<T> NAME(const tensor<T>& x, std::size_t kernel, std::size_t stride = 0, std::size_t padding = 0,  \
+    template<backend::selector B = backend::automatic, typename T, device::kind V = device::kind::cpu>                                           \
+    tensor<T, V> NAME(const tensor<T, V>& x, std::size_t kernel, std::size_t stride = 0, std::size_t padding = 0,  \
                    bool ceil_mode = false, bool count_include_pad = true) {                                  \
         return cognitive::NAME<B>(x, detail::uniform_pool_options<D>(kernel, stride, padding, 1, ceil_mode,  \
                                                                      count_include_pad));                    \
@@ -54,15 +55,15 @@ namespace cognitive::learn::functional {
 #undef COGNITIVE_LEARN_POOL_OPTIONS
 
     /// Mean over every spatial dimension of {N, C, spatial...}: {N, C}, or {N, C, 1...} with `keepdim`.
-    template<typename T>
-    tensor<T> global_avg_pool(const tensor<T>& x, bool keepdim = false) {
+    template<typename T, device::kind V = device::kind::cpu>
+    tensor<T, V> global_avg_pool(const tensor<T, V>& x, bool keepdim = false) {
         if (x.ndim() < 3) log::raise<log::code::pool_input_rank>("global_avg_pool()", 3, 5, x.ndim());
         const auto n = static_cast<std::ptrdiff_t>(x.shape()[0]);
         const auto c = static_cast<std::ptrdiff_t>(x.shape()[1]);
         std::size_t count = 1;
         for (std::size_t i = 2; i < x.ndim(); ++i) count *= x.shape()[i];
-        const tensor<T> flat = x.copy().reshape({n, c, static_cast<std::ptrdiff_t>(count)});
-        const tensor<T> mean = flat.sum(2) * (T{1} / static_cast<T>(count));
+        const tensor<T, V> flat = x.copy().reshape({n, c, static_cast<std::ptrdiff_t>(count)});
+        const tensor<T, V> mean = flat.sum(2) * (T{1} / static_cast<T>(count));
         if (!keepdim) return mean;
         std::vector<std::ptrdiff_t> spec(x.ndim(), 1);
         spec[0] = n;

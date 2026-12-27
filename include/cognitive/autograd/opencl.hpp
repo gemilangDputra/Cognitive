@@ -139,6 +139,7 @@ namespace cognitive {
                 case u::log2:       name = "Log2"; read_x = true; break;
                 case u::log10:      name = "Log10"; read_x = true; break;
                 case u::exp2:       name = "Exp2"; read_y = true; break;
+                case u::erf:        name = "Erf"; read_x = true; break;
             }
             autograd::record(out, name, std::array<const tensor*, 1>{this},
                              {read_x ? this : nullptr, read_y ? &out : nullptr},
@@ -147,6 +148,7 @@ namespace cognitive {
                 const T ln2 = static_cast<T>(0.693147180559945309417L), ln10 = static_cast<T>(2.30258509299404568402L);
                 const auto slope = [&]() -> tensor {
                     switch (op) {
+                        case u::erf:        return g * (-(x * x)).exp() * static_cast<T>(1.128379167095512573896L);
                         case u::identity:   return g;
                         case u::neg:        return -g;
                         case u::abs:        return g * x.sign();
@@ -177,6 +179,41 @@ namespace cognitive {
                     }
                 };
                 return autograd::grad_list<T, device::kind::opencl>{slope()};
+            });
+        }
+    }
+
+    template<typename T>
+    void tensor<T, device::kind::opencl>::record_scalar(tensor& out, const tensor& a, const T& s, bool reversed,
+                                                        detail::cl::binary_op op) {
+        if constexpr (autograd::differentiable<T>) {
+            if (!autograd::needs_graph(a)) return;
+            using bin = detail::cl::binary_op;
+            const char* name = "";
+            bool read_x = false;
+            switch (op) {
+                case bin::add:     name = "Add"; break;
+                case bin::sub:     name = "Sub"; break;
+                case bin::mul:     name = "Mul"; break;
+                case bin::div:     name = "Div"; read_x = reversed; break;
+                case bin::maximum: name = "Maximum"; read_x = true; break;
+                case bin::minimum: name = "Minimum"; read_x = true; break;
+                case bin::pow:     name = "Pow"; read_x = true; break;
+                default: return;
+            }
+            autograd::record(out, name, std::array<const tensor*, 1>{&a}, {read_x ? &a : nullptr},
+                             [x = a.detach(), s, reversed, op](const tensor& g) {
+                tensor r = g;
+                switch (op) {
+                    case bin::sub:     if (reversed) r = -g; break;
+                    case bin::mul:     r = g * s; break;
+                    case bin::div:     r = reversed ? -((g * s) / (x * x)) : g / s; break;
+                    case bin::maximum: r = g * zip_scalar(x, s, false, bin::share_max); break;
+                    case bin::minimum: r = g * zip_scalar(x, s, false, bin::share_min); break;
+                    case bin::pow:     r = g * zip_scalar(x, s, reversed, reversed ? bin::pow_de : bin::pow_dx); break;
+                    default: break;   // add
+                }
+                return autograd::grad_list<T, device::kind::opencl>{std::move(r)};
             });
         }
     }
@@ -294,8 +331,8 @@ namespace cognitive {
                              [x = detach(), low, high](const tensor& g) {
                 using bin = detail::cl::binary_op;
                 tensor r = g;   // 1 where lo <= x <= hi, else 0
-                if (low) r = r * zip(x, full_on(x.context(), *low), bin::not_less, "backward()");
-                if (high) r = r * zip(full_on(x.context(), *high), x, bin::not_less, "backward()");
+                if (low) r = r * zip_scalar(x, *low, false, bin::not_less);
+                if (high) r = r * zip_scalar(x, *high, true, bin::not_less);
                 return autograd::grad_list<T, device::kind::opencl>{std::move(r)};
             });
         }

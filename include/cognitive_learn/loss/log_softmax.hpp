@@ -14,9 +14,9 @@
 #include <cognitive_learn/module.hpp>
 
 namespace cognitive::learn::loss::detail {
-    template<typename T>
-    tensor<T> log_softmax(const tensor<T>& logits, std::ptrdiff_t dim) {
-        const tensor<T> shifted = logits - logits.max(dim, true);
+    template<typename T, device::kind D = device::kind::cpu>
+    tensor<T, D> log_softmax(const tensor<T, D>& logits, std::ptrdiff_t dim) {
+        const tensor<T, D> shifted = logits - logits.max(dim, true);
         return shifted - shifted.exp().sum(dim, true).log();
     }
 }

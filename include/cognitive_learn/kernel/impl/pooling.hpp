@@ -26,28 +26,24 @@
 
 namespace cognitive {
     namespace detail {
-        template<std::size_t D, backend::selector B, class T>
-        tensor<T> pool_nd(const tensor<T>& input, const pool_options<D>& opt, bool is_max, std::string_view where) {
-            const bool batched = input.ndim() == D + 2;
-            if (!batched && input.ndim() != D + 1) {
-                log::raise<log::code::pool_input_rank>(where, D + 1, D + 2, input.ndim());
-            }
-            const tensor<T> x = batched ? input : input.unsqueeze(0);
-
+        /// Validates a batched call (`x` is {N, C, spatial...}); `out_shape` receives the shape of the result.
+        template<std::size_t D>
+        pool_plan make_pool_plan(const shape_t& x, const pool_options<D>& opt, bool is_max, std::string_view where,
+                                 shape_t& out_shape) {
             pool_plan p;
             p.rank = D;
-            p.batch = x.shape()[0];
-            p.channels = x.shape()[1];
+            p.batch = x[0];
+            p.channels = x[1];
             p.is_max = is_max;
             p.count_include_pad = opt.count_include_pad;
-            shape_t out_shape{p.batch, p.channels};
+            out_shape = {p.batch, p.channels};
             for (std::size_t d = 0; d < D; ++d) {
                 const std::size_t i = d + 3 - D;
                 const std::size_t k = opt.kernel[d];
                 const std::size_t s = opt.stride[d] == 0 ? k : opt.stride[d];
                 const std::size_t pad = opt.padding[d];
                 const std::size_t dil = opt.dilation[d];
-                const std::size_t in = x.shape()[2 + d];
+                const std::size_t in = x[2 + d];
                 const auto fail = [&] { log::raise<log::code::pool_options_invalid>(where, k, s, pad, dil, in); };
                 if (k == 0 || pad > k / 2 || dil == 0 || (!is_max && dil != 1) || in == 0) fail();
                 const std::size_t span = dil * (k - 1) + 1;      // length a dilated window covers
@@ -72,6 +68,20 @@ namespace cognitive {
                 p.out[i] = o;
                 out_shape.push_back(p.out[i]);
             }
+
+            return p;
+        }
+
+        template<std::size_t D, backend::selector B, class T>
+        tensor<T> pool_nd(const tensor<T>& input, const pool_options<D>& opt, bool is_max, std::string_view where) {
+            const bool batched = input.ndim() == D + 2;
+            if (!batched && input.ndim() != D + 1) {
+                log::raise<log::code::pool_input_rank>(where, D + 1, D + 2, input.ndim());
+            }
+            const tensor<T> x = batched ? input : input.unsqueeze(0);
+
+            shape_t out_shape;
+            const pool_plan p = make_pool_plan<D>(x.shape(), opt, is_max, where, out_shape);
 
             const bool needs = autograd::differentiable<T> && autograd::needs_graph(x);
             const tensor<T> px = detail::packed(x);

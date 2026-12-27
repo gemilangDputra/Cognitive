@@ -40,31 +40,32 @@
 #include <cognitive/tensor/core.hpp>
 #include <cognitive_learn/module.hpp>
 #include <cognitive_learn/kernel/impl/conv.hpp>
+#include <cognitive_learn/kernel/opencl/conv.hpp>
 
 namespace cognitive::learn::functional {
 
 // One family per dimensionality: with / without bias, plain numbers or an options struct.
 #define COGNITIVE_LEARN_CONV_FAMILY(NAME, D)                                                                         \
     /** `NAME` with a bias and an options struct. */                                                                 \
-    template<backend::selector B = backend::automatic, typename T>                                                   \
-    tensor<T> NAME(const tensor<T>& x, const tensor<T>& weight, const tensor<T>& bias,                               \
+    template<backend::selector B = backend::automatic, typename T, device::kind V = device::kind::cpu>                                                   \
+    tensor<T, V> NAME(const tensor<T, V>& x, const tensor<T, V>& weight, const tensor<T, V>& bias,                               \
                    const cognitive::conv_options<D>& options) {                                                      \
         return cognitive::NAME<B>(x, weight, bias, options);                                                         \
     }                                                                                                                \
     /** `NAME` without a bias, with an options struct. */                                                            \
-    template<backend::selector B = backend::automatic, typename T>                                                   \
-    tensor<T> NAME(const tensor<T>& x, const tensor<T>& weight, const cognitive::conv_options<D>& options) {        \
+    template<backend::selector B = backend::automatic, typename T, device::kind V = device::kind::cpu>                                                   \
+    tensor<T, V> NAME(const tensor<T, V>& x, const tensor<T, V>& weight, const cognitive::conv_options<D>& options) {        \
         return cognitive::NAME<B>(x, weight, options);                                                               \
     }                                                                                                                \
     /** `NAME` with a bias; `stride`, `padding` and `dilation` are one number for every spatial dimension. */        \
-    template<backend::selector B = backend::automatic, typename T>                                                   \
-    tensor<T> NAME(const tensor<T>& x, const tensor<T>& weight, const tensor<T>& bias, std::size_t stride = 1,       \
+    template<backend::selector B = backend::automatic, typename T, device::kind V = device::kind::cpu>                                                   \
+    tensor<T, V> NAME(const tensor<T, V>& x, const tensor<T, V>& weight, const tensor<T, V>& bias, std::size_t stride = 1,       \
                    std::size_t padding = 0, std::size_t dilation = 1, std::size_t groups = 1) {                      \
         return cognitive::NAME<B>(x, weight, bias, detail::uniform_conv_options<D>(stride, padding, dilation, groups)); \
     }                                                                                                                \
     /** `NAME` without a bias; `stride`, `padding` and `dilation` are one number for every spatial dimension. */     \
-    template<backend::selector B = backend::automatic, typename T>                                                   \
-    tensor<T> NAME(const tensor<T>& x, const tensor<T>& weight, std::size_t stride = 1, std::size_t padding = 0,     \
+    template<backend::selector B = backend::automatic, typename T, device::kind V = device::kind::cpu>                                                   \
+    tensor<T, V> NAME(const tensor<T, V>& x, const tensor<T, V>& weight, std::size_t stride = 1, std::size_t padding = 0,     \
                    std::size_t dilation = 1, std::size_t groups = 1) {                                               \
         return cognitive::NAME<B>(x, weight, detail::uniform_conv_options<D>(stride, padding, dilation, groups));    \
     }

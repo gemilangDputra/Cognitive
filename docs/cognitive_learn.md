@@ -20,6 +20,7 @@ the autograd engine's job, so no layer writes its own gradient.
 - [Optimisers](#optimisers)
 - [The trainer](#the-trainer)
 - [Text](#text)
+- [OpenCL](#opencl)
 - [Tests](#tests)
 - [Limitations](#limitations)
 
@@ -473,6 +474,26 @@ std::string text = tok.decode(ids);         // "hello"
 - `encode<T>` returns ids in element type `T`. If the vocabulary is too large for `T` to hold each id exactly, it reports `text_id_overflow`.
 - `decode` rounds values that are not whole numbers to the nearest id and logs a warning. Pass `id_rounding::reject` to refuse them instead.
 - `engine::bpe_engine` (byte-pair encoding) is in `text/engine/`. It has less documentation than the default engine.
+
+## OpenCL
+
+Configure with `-DCOGNITIVE_USE_LEARN=ON -DCOGNITIVE_USE_OPENCL=ON`. Layers and optimisers take the device as their last template argument (CPU by default). `sequential`, `residual` and the trainer take it from the layers.
+
+```cpp
+constexpr auto gpu = cognitive::device::kind::opencl;
+
+nn::sequential model{nn::linear<float, gpu>(2, 8), nn::relu<float, gpu>{}, nn::linear<float, gpu>(8, 2)};
+optimizer::sgd<float, gpu> opt(optimizer::sgd_config<float>{0.1f});
+auto loss = [](const auto& p, const auto& t) { return cognitive::learn::loss::mse(p, t); };
+nn::trainer trainer(model, loss, opt);
+```
+
+- Layers with a backend argument need it written before the device: `nn::conv2d<float, backend::automatic, gpu>`. OpenCL convolution, pooling and recurrent layers support `backend::automatic` only.
+- Samples stay on the host. The trainer copies each mini-batch to the device.
+- Initial weights are made on the host, so a seed gives the same weights on both devices. `dropout` masks differ.
+- Every layer of a model, and its optimiser, must use the same device.
+- A custom layer for the device derives from `nn::module<Derived, T, gpu>`.
+- There is no function that moves a whole model between devices.
 
 ## Tests
 

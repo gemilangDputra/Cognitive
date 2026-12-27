@@ -36,16 +36,16 @@
 namespace cognitive::learn::functional {
 
     /// Batch normalization with a per-channel scale and shift. See the file comment.
-    template<typename T> requires properties::can_float_math<T>
-    tensor<T> batch_norm(const tensor<T>& x, tensor<T>& running_mean, tensor<T>& running_var, const tensor<T>& weight,
-                         const tensor<T>& bias, bool training, double momentum = 0.1, double eps = 1e-5,
+    template<typename T, device::kind D = device::kind::cpu> requires properties::can_float_math<T>
+    tensor<T, D> batch_norm(const tensor<T, D>& x, tensor<T, D>& running_mean, tensor<T, D>& running_var, const tensor<T, D>& weight,
+                         const tensor<T, D>& bias, bool training, double momentum = 0.1, double eps = 1e-5,
                          std::ptrdiff_t channel_dim = 1) {
         return detail::batch_norm_impl<T>(x, running_mean, running_var, &weight, &bias, training, momentum, eps, channel_dim);
     }
 
     /// Batch normalization without scale and shift.
-    template<typename T> requires properties::can_float_math<T>
-    tensor<T> batch_norm(const tensor<T>& x, tensor<T>& running_mean, tensor<T>& running_var, bool training,
+    template<typename T, device::kind D = device::kind::cpu> requires properties::can_float_math<T>
+    tensor<T, D> batch_norm(const tensor<T, D>& x, tensor<T, D>& running_mean, tensor<T, D>& running_var, bool training,
                          double momentum = 0.1, double eps = 1e-5, std::ptrdiff_t channel_dim = 1) {
         return detail::batch_norm_impl<T>(x, running_mean, running_var, nullptr, nullptr, training, momentum, eps, channel_dim);
     }

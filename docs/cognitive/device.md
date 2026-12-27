@@ -97,4 +97,4 @@ Breaking these rules can deadlock. Do not rely on the library to detect it.
 
 ## Tensor and device
 
-`x.device()` is `device::kind::cpu`. `x.to(device::kind::cpu)` returns the same handle. Other targets raise for now: the OpenCL layer (opencl.md) is not connected to `tensor` yet.
+`x.device()` is `device::kind::cpu`. `x.to(device::kind::cpu)` returns the same handle; the runtime form raises for other targets. To change device use the compile-time form, `x.to<device::kind::opencl>()`, which returns an OpenCL tensor (opencl.md).

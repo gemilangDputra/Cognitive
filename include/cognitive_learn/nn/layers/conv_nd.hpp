@@ -47,8 +47,8 @@
 #include <cognitive_learn/nn/module.hpp>
 
 namespace cognitive::learn::nn {
-    template<std::size_t D, class T, backend::selector B = backend::automatic>
-    class conv_layer : public module<conv_layer<D, T, B>, T> {
+    template<std::size_t D, class T, backend::selector B = backend::automatic, device::kind V = device::kind::cpu>
+    class conv_layer : public module<conv_layer<D, T, B, V>, T, V> {
     public:
         using extents = std::array<std::size_t, D>;
 
@@ -79,21 +79,20 @@ namespace cognitive::learn::nn {
             shape_t weight_shape{out_channels, in_channels / groups};
             std::size_t fan_in = in_channels / groups;
             for (std::size_t k : kernel) { weight_shape.push_back(k); fan_in *= k; }
-            weight_ = tensor<T>::randn(weight_shape) * static_cast<T>(1.0 / std::sqrt(static_cast<double>(std::max<std::size_t>(fan_in, 1))));
-            bias_ = tensor<T>::zeros({out_channels});
-            weight_.set_requires_grad(true);
-            bias_.set_requires_grad(true);
+            weight_ = this->parameter(tensor<T>::randn(weight_shape)
+                                      * static_cast<T>(1.0 / std::sqrt(static_cast<double>(std::max<std::size_t>(fan_in, 1)))));
+            bias_ = this->parameter(tensor<T>::zeros({out_channels}));
         }
 
         /// `x` is {in_channels, ...} (one sample) or {N, in_channels, ...} (a batch); the output has the same rank.
-        tensor<T> forward(const tensor<T>& x) {
+        tensor<T, V> forward(const tensor<T, V>& x) {
             if constexpr (D == 1) return functional::conv1d<B>(x, weight_, bias_, options_);
             else if constexpr (D == 2) return functional::conv2d<B>(x, weight_, bias_, options_);
             else return functional::conv3d<B>(x, weight_, bias_, options_);
         }
 
         /// Appends the weight, then the bias.
-        void collect_parameters(std::vector<tensor<T>*>& out) {
+        void collect_parameters(std::vector<tensor<T, V>*>& out) {
             out.push_back(&weight_);
             out.push_back(&bias_);
         }
@@ -119,19 +118,19 @@ namespace cognitive::learn::nn {
         extents kernel_;
         std::size_t groups_;
         cognitive::conv_options<D> options_;
-        tensor<T> weight_ = tensor<T>::zeros({0});
-        tensor<T> bias_ = tensor<T>::zeros({0});
+        tensor<T, V> weight_ = tensor<T, V>::zeros({0});
+        tensor<T, V> bias_ = tensor<T, V>::zeros({0});
     };
     
     /// One-dimensional convolution layer: x {N, C, L} or {C, L}.
-    template<class T, backend::selector B = backend::automatic>
-    using conv1d = conv_layer<1, T, B>;
+    template<class T, backend::selector B = backend::automatic, device::kind V = device::kind::cpu>
+    using conv1d = conv_layer<1, T, B, V>;
 
     /// Two-dimensional convolution layer: x {N, C, H, W} or {C, H, W}.
-    template<class T, backend::selector B = backend::automatic>
-    using conv2d = conv_layer<2, T, B>;
+    template<class T, backend::selector B = backend::automatic, device::kind V = device::kind::cpu>
+    using conv2d = conv_layer<2, T, B, V>;
 
     /// Three-dimensional convolution layer: x {N, C, D, H, W} or {C, D, H, W}.
-    template<class T, backend::selector B = backend::automatic>
-    using conv3d = conv_layer<3, T, B>;
+    template<class T, backend::selector B = backend::automatic, device::kind V = device::kind::cpu>
+    using conv3d = conv_layer<3, T, B, V>;
 }

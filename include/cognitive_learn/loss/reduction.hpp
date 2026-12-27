@@ -30,8 +30,8 @@ namespace cognitive::learn::loss {
 
     namespace detail {
         /// Applies `how` to a tensor of losses. `where` names the caller for the error message.
-        template<typename T>
-        tensor<T> apply_reduction(const tensor<T>& losses, reduction how, const char* where) {
+        template<typename T, device::kind D = device::kind::cpu>
+        tensor<T, D> apply_reduction(const tensor<T, D>& losses, reduction how, const char* where) {
             switch (how) {
                 case reduction::mean: return losses.mean();
                 case reduction::sum:  return losses.sum();

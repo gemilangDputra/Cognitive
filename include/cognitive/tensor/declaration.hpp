@@ -215,6 +215,10 @@ namespace cognitive {
         /// The tensor on `target`. For `cpu` this is the same handle (shared storage, nothing
         /// is copied); `opencl` and `cuda` are not implemented yet and raise.
         tensor to(cognitive::device::kind target) const;
+        /// The same chosen at compile time, which can change the type: `to<device::kind::opencl>()` copies
+        /// to the device (include tensor/tensor_opencl.hpp). A gradient does not cross devices.
+        template<cognitive::device::kind D>
+        cognitive::tensor<T, D> to() const;
 
         // ---- element access (access.hpp) -------------------------------
         /// Shared access to the whole storage (element `(i, j)` is at

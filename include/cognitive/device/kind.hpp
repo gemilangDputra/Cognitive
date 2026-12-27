@@ -12,7 +12,7 @@
 namespace cognitive::device {
     enum class kind {
         cpu,
-        opencl,   ///< not implemented
+        opencl,
         cuda      ///< not implemented
     };
 

@@ -48,3 +48,16 @@ namespace cognitive::learn::functional {
         return x * m;
     }
 }
+
+namespace cognitive::learn::functional {
+    /// OpenCL form: the mask is drawn on the device, so it differs from the CPU one for the same seed.
+    template<typename T> requires properties::can_float_math<T>
+    tensor<T, device::kind::opencl> dropout(const tensor<T, device::kind::opencl>& x, double p = 0.5, bool training = true) {
+        if (!(p >= 0.0 && p <= 1.0)) log::raise<log::code::dropout_probability>("dropout()", p);
+        if (!training || p == 0.0 || x.size() == 0) return x;
+        const double keep = 1.0 - p;
+        const T scale = keep > 0.0 ? static_cast<T>(1.0 / keep) : T{0};
+        const auto mask = (tensor<T, device::kind::opencl>::rand(x.shape()) < static_cast<T>(keep)).template astype<T>();
+        return x * (mask * scale);
+    }
+}

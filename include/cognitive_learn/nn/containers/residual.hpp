@@ -42,7 +42,9 @@ namespace cognitive::learn::nn {
     struct identity_shortcut {};
 
     template<class T, class Shortcut, class... Layers>
-    class residual : public module<residual<T, Shortcut, Layers...>, T> {
+    class residual : public module<residual<T, Shortcut, Layers...>, T, detail::first_device_v<Layers...>> {
+        using base = module<residual<T, Shortcut, Layers...>, T, detail::first_device_v<Layers...>>;
+        static constexpr device::kind D = detail::first_device_v<Layers...>;
         static constexpr bool projected = !std::is_same_v<Shortcut, identity_shortcut>;
 
         public:
@@ -52,12 +54,12 @@ namespace cognitive::learn::nn {
 
         residual(shortcut<Shortcut> projection, Layers... layers) requires projected
             : body_(std::move(layers)...), shortcut_(std::move(projection.layer)) {
-            static_assert(layer_like<Shortcut, T>, "the shortcut must be a layer of the same element type");
+            static_assert(layer_like<Shortcut, T, D>, "the shortcut must be a layer of the same element type and device");
         }
 
-        tensor<T> forward(const tensor<T>& x) {
-            const tensor<T> y = body_.forward(x);
-            tensor<T> skip = x;
+        tensor<T, D> forward(const tensor<T, D>& x) {
+            const tensor<T, D> y = body_.forward(x);
+            tensor<T, D> skip = x;
             if constexpr (projected) skip = shortcut_.forward(x);
             if (y.shape() != skip.shape()) {
                 log::raise<log::code::residual_shape>("residual::forward()", shape_text(y.shape()), shape_text(skip.shape()));
@@ -65,13 +67,13 @@ namespace cognitive::learn::nn {
             return skip + y;
         }
 
-        void collect_parameters(std::vector<tensor<T>*>& out) {
+        void collect_parameters(std::vector<tensor<T, D>*>& out) {
             body_.collect_parameters(out);
             if constexpr (projected) shortcut_.collect_parameters(out);
         }
 
         void train(bool mode = true) {
-            module<residual<T, Shortcut, Layers...>, T>::train(mode);
+            base::train(mode);
             body_.train(mode);
             if constexpr (projected) set_training(shortcut_, mode);
         }

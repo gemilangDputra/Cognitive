@@ -13,10 +13,9 @@
 #include <vector>
 
 namespace cognitive::learn::nn {
-    template<class T>
-    class tanh : public module<tanh<T>, T> {
+    template<class T, device::kind V = device::kind::cpu>
+    class tanh : public stateless_module<tanh<T, V>, T, V> {
         public:
-        tensor<T> forward(const tensor<T>& x) { return activation::tanh(x); }
-        void collect_parameters(std::vector<tensor<T>*>&) {}
+        tensor<T, V> forward(const tensor<T, V>& x) { return activation::tanh(x); }
     };
 }

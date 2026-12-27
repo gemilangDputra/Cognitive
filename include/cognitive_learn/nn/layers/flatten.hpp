@@ -22,20 +22,19 @@
 #include <vector>
 
 namespace cognitive::learn::nn {
-    template<class T>
-    class flatten : public module<flatten<T>, T> {
+    template<class T, device::kind V = device::kind::cpu>
+    class flatten : public stateless_module<flatten<T, V>, T, V> {
         public:
         /// @param start_dim first dimension to merge (default 1)
         /// @param end_dim   last dimension to merge (default -1, the last one)
         explicit flatten(std::ptrdiff_t start_dim = 1, std::ptrdiff_t end_dim = -1) noexcept
             : start_(start_dim), end_(end_dim) {}
 
-        tensor<T> forward(const tensor<T>& x) {
+        tensor<T, V> forward(const tensor<T, V>& x) {
             // A non-negative start at or past the last dimension leaves nothing to merge.
             if (start_ >= 0 && static_cast<std::size_t>(start_) + 1 >= x.ndim() && end_ == -1) return x;
             return functional::flatten(x, start_, end_);
         }
-        void collect_parameters(std::vector<tensor<T>*>&) {}
 
         std::ptrdiff_t start_dim() const noexcept { return start_; }
         std::ptrdiff_t end_dim() const noexcept { return end_; }

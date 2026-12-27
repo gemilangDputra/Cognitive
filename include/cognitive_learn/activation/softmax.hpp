@@ -53,3 +53,24 @@ namespace cognitive::learn::activation {
         return out;
     }
 }
+
+namespace cognitive::learn::activation {
+    /// OpenCL form. The backend argument is ignored.
+    template<backend::selector B = backend::automatic, typename T> requires properties::can_float_math<T>
+    tensor<T, device::kind::opencl> softmax(const tensor<T, device::kind::opencl>& a, std::ptrdiff_t dim = -1) {
+        const auto d = static_cast<std::ptrdiff_t>(shape::normalize_dim(dim, a.ndim(), "softmax()"));
+        tensor<T, device::kind::opencl> out = a.detach();
+        if (a.size() != 0) {
+            const tensor<T, device::kind::opencl> e = (a.detach() - a.detach().max(d, true)).exp();
+            out = e / e.sum(d, true);
+        }
+        if (autograd::needs_graph(a)) {
+            autograd::record(out, "Softmax", std::array{&a}, {&out}, [y = out.detach(), d](const tensor<T, device::kind::opencl>& g) {
+                autograd::grad_list<T, device::kind::opencl> r;
+                r.emplace_back(y * (g - (g * y).sum(d, true)));
+                return r;
+            });
+        }
+        return out;
+    }
+}

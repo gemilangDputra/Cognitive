@@ -23,20 +23,20 @@
 
 namespace cognitive::learn::nn {
     /// Model: a layer that also lists its trainable tensors, with `parameters()` returning exactly that type.
-    template<class M, class T>
-    concept trainable_model = layer_like<M, T> && requires(M& m) {
-        { m.parameters() } -> std::same_as<std::vector<tensor<T>*>>;
+    template<class M, class T, device::kind D = device::kind::cpu>
+    concept trainable_model = layer_like<M, T, D> && requires(M& m) {
+        { m.parameters() } -> std::same_as<std::vector<tensor<T, D>*>>;
     };
 
     /// Loss: callable with (prediction, target), returning a tensor of the same element type.
-    template<class F, class T>
-    concept loss_function = requires(const F& f, const tensor<T>& prediction, const tensor<T>& target) {
-        { f(prediction, target) } -> std::same_as<tensor<T>>;
+    template<class F, class T, device::kind D = device::kind::cpu>
+    concept loss_function = requires(const F& f, const tensor<T, D>& prediction, const tensor<T, D>& target) {
+        { f(prediction, target) } -> std::same_as<tensor<T, D>>;
     };
 
     /// Optimizer: registers parameters, takes a step, and clears gradients.
-    template<class O, class T>
-    concept optimizer_like = requires(O& o, tensor<T>& param) {
+    template<class O, class T, device::kind D = device::kind::cpu>
+    concept optimizer_like = requires(O& o, tensor<T, D>& param) {
         { o.add_param(param) } -> std::same_as<void>;
         { o.step() } -> std::same_as<void>;
         { o.zero_grad() } -> std::same_as<void>;

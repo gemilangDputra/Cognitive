@@ -37,8 +37,8 @@
 namespace cognitive::learn::functional {
 
     /// {N, C, spatial...} -> {N, C * prod(kernel), L} for `D` spatial dimensions.
-    template<std::size_t D, typename T>
-    tensor<T> unfold_nd(const tensor<T>& x, const unfold_options<D>& options) {
+    template<std::size_t D, typename T, device::kind V = device::kind::cpu>
+    tensor<T, V> unfold_nd(const tensor<T, V>& x, const unfold_options<D>& options) {
         static_assert(D >= 1, "unfold needs at least one spatial dimension");
         const bool batched = x.ndim() == D + 2;
         if (!batched && x.ndim() != D + 1) {
@@ -53,14 +53,14 @@ namespace cognitive::learn::functional {
         std::size_t cells = 0, blocks = 0;
         auto map = detail::block_map<D>(channels, size, options, cells, blocks, "unfold()");
         const shape_t shape = batched ? shape_t{batch, channels * cells, blocks} : shape_t{channels * cells, blocks};
-        tensor<T> out = detail::move_blocks(x, shape, map, batch, volume, true);
+        tensor<T, V> out = detail::move_blocks(x, shape, map, batch, volume, true);
         detail::record_blocks(out, x, std::move(map), batch, volume, true);
         return out;
     }
 
     /// {N, C * prod(kernel), L} -> {N, C, output_size...}; overlapping values are added.
-    template<std::size_t D, typename T>
-    tensor<T> fold_nd(const tensor<T>& x, const std::array<std::size_t, D>& output_size, const unfold_options<D>& options) {
+    template<std::size_t D, typename T, device::kind V = device::kind::cpu>
+    tensor<T, V> fold_nd(const tensor<T, V>& x, const std::array<std::size_t, D>& output_size, const unfold_options<D>& options) {
         static_assert(D >= 1, "fold needs at least one spatial dimension");
         const bool batched = x.ndim() == 3;
         if (!batched && x.ndim() != 2) {
@@ -87,30 +87,30 @@ namespace cognitive::learn::functional {
             volume *= output_size[d];
             shape.push_back(output_size[d]);
         }
-        tensor<T> out = detail::move_blocks(x, shape, map, batch, volume, false);
+        tensor<T, V> out = detail::move_blocks(x, shape, map, batch, volume, false);
         detail::record_blocks(out, x, std::move(map), batch, volume, false);
         return out;
     }
 
     /// Two-dimensional `unfold` with an options struct.
-    template<typename T>
-    tensor<T> unfold(const tensor<T>& x, const unfold_options<2>& options) { return unfold_nd<2>(x, options); }
+    template<typename T, device::kind V = device::kind::cpu>
+    tensor<T, V> unfold(const tensor<T, V>& x, const unfold_options<2>& options) { return unfold_nd<2>(x, options); }
 
     /// Two-dimensional `unfold`; each number is used in both dimensions.
-    template<typename T>
-    tensor<T> unfold(const tensor<T>& x, std::size_t kernel, std::size_t stride = 1, std::size_t padding = 0,
+    template<typename T, device::kind V = device::kind::cpu>
+    tensor<T, V> unfold(const tensor<T, V>& x, std::size_t kernel, std::size_t stride = 1, std::size_t padding = 0,
                      std::size_t dilation = 1) {
         using O = unfold_options<2>;
         return unfold_nd<2>(x, O{O::filled(kernel), O::filled(stride), O::filled(padding), O::filled(dilation)});
     }
 
-    template<typename T>
-    tensor<T> fold(const tensor<T>& x, const std::array<std::size_t, 2>& output_size, const unfold_options<2>& options) {
+    template<typename T, device::kind V = device::kind::cpu>
+    tensor<T, V> fold(const tensor<T, V>& x, const std::array<std::size_t, 2>& output_size, const unfold_options<2>& options) {
         return fold_nd<2>(x, output_size, options);
     }
 
-    template<typename T>
-    tensor<T> fold(const tensor<T>& x, const std::array<std::size_t, 2>& output_size, std::size_t kernel,
+    template<typename T, device::kind V = device::kind::cpu>
+    tensor<T, V> fold(const tensor<T, V>& x, const std::array<std::size_t, 2>& output_size, std::size_t kernel,
                    std::size_t stride = 1, std::size_t padding = 0, std::size_t dilation = 1) {
         using O = unfold_options<2>;
         return fold_nd<2>(x, output_size, O{O::filled(kernel), O::filled(stride), O::filled(padding), O::filled(dilation)});

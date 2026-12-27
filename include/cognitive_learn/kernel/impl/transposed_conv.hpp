@@ -21,8 +21,8 @@ namespace cognitive::learn::functional {
         }
 
         /// A {C_out, C_in} weight gets the unit kernel dimensions.
-        template<std::size_t D, typename T>
-        tensor<T> pointwise_weight(const tensor<T>& w) {
+        template<std::size_t D, typename T, device::kind V>
+        tensor<T, V> pointwise_weight(const tensor<T, V>& w) {
             if (w.ndim() != 2) {
                 bool unit = w.ndim() == D + 2;
                 for (std::size_t i = 2; unit && i < w.ndim(); ++i) unit = w.shape()[i] == 1;

@@ -23,10 +23,29 @@ set(COGNITIVE_LEARN_TESTS
     learn_conv
 )
 
+if(COGNITIVE_USE_OPENCL)
+    list(APPEND COGNITIVE_LEARN_TESTS learn_device learn_functional_device nn_device)
+endif()
+
 foreach(name IN LISTS COGNITIVE_LEARN_TESTS)
     cognitive_add_test(${name} LINK cognitive::learn cognitive_dev_flags)
     target_include_directories(test_${name} PRIVATE "${PROJECT_SOURCE_DIR}/tests")
 endforeach()
+
+if(COGNITIVE_USE_OPENCL)
+    set_tests_properties(learn_device learn_functional_device nn_device PROPERTIES SKIP_RETURN_CODE 77)
+    # The same test with device checks forced on and off.
+    foreach(name learn_device learn_functional_device)
+        foreach(mode 0 1)
+            add_executable(test_${name}_checks${mode} test_${name}.cpp)
+            target_link_libraries(test_${name}_checks${mode} PRIVATE $<TARGET_PROPERTY:test_${name},LINK_LIBRARIES>)
+            target_include_directories(test_${name}_checks${mode} PRIVATE $<TARGET_PROPERTY:test_${name},INCLUDE_DIRECTORIES>)
+            target_compile_definitions(test_${name}_checks${mode} PRIVATE COGNITIVE_LEARN_DEVICE_CHECKS=${mode})
+            add_test(NAME ${name}_checks${mode} COMMAND test_${name}_checks${mode})
+            set_tests_properties(${name}_checks${mode} PROPERTIES SKIP_RETURN_CODE 77)
+        endforeach()
+    endforeach()
+endif()
 
 # Every learn header compiles on its own and twice in a row.
 cognitive_add_header_check(cognitive_learn_header_check

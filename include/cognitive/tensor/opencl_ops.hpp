@@ -79,9 +79,32 @@ namespace cognitive {
         if (out.size_ == 0) return out;
         const shape_t a_stride = shape::broadcast_stride(a.shape(), a.stride(), out.shape(), where);
         const shape_t b_stride = shape::broadcast_stride(b.shape(), b.stride(), out.shape(), where);
+        if (detail::cl::same_packing(out.shape(), a_stride, out.stride())
+            && detail::cl::same_packing(out.shape(), b_stride, out.stride())) {
+            detail::cl::kernel<T>(a.context(), "compare_flat", static_cast<int>(op)).run(
+                out.size_, *a.data_, *b.data_, *out.data_, static_cast<cl_ulong>(a.offset()),
+                static_cast<cl_ulong>(b.offset()));
+            return out;
+        }
         detail::cl::kernel<T>(a.context(), "compare", static_cast<int>(op)).run(
             out.size_, *a.data_, *b.data_, *out.data_, static_cast<cl_uint>(out.ndim()), pack(out.shape()),
             pack(a_stride), static_cast<cl_ulong>(a.offset()), pack(b_stride), static_cast<cl_ulong>(b.offset()));
+        return out;
+    }
+
+    template<typename T>
+    auto tensor<T, device::kind::opencl>::compare_value(const tensor& a, const T& s, detail::cl::compare_op op)
+        -> mask_type {
+        mask_type out(a.context(), a.shape(), cognitive::layout::row_major);
+        if (out.size_ == 0) return out;
+        if (detail::cl::same_packing(a.shape(), a.stride(), out.stride())) {
+            detail::cl::kernel<T>(a.context(), "compare_scalar_flat", static_cast<int>(op)).run(
+                out.size_, *a.data_, s, *out.data_, static_cast<cl_ulong>(a.offset()));
+        } else {
+            detail::cl::kernel<T>(a.context(), "compare_scalar", static_cast<int>(op)).run(
+                out.size_, *a.data_, s, *out.data_, static_cast<cl_uint>(a.ndim()), pack(a.shape()),
+                pack(a.stride()), static_cast<cl_ulong>(a.offset()));
+        }
         return out;
     }
 
@@ -108,7 +131,8 @@ namespace cognitive {
             if (op == cmp::less || op == cmp::less_equal) op = cmp::less_equal;
             else { op = cmp::greater_equal; value = at.hi; }
         }
-        return compare(a, full_on(a.context(), value), op, where);
+        static_cast<void>(where);
+        return compare_value(a, value, op);
     }
 
     template<typename T>
@@ -142,20 +166,28 @@ namespace cognitive {
 
     template<typename T>
     template<class U>
-    tensor<U, device::kind::opencl> tensor<T, device::kind::opencl>::astype() const requires std::is_integral_v<T> {
-        tensor<U, device::kind::opencl> out(context(), shape(), cognitive::layout::row_major);
-        if (out.size_ == 0) return out;
-        detail::cl::convert_kernel<T, U>(context()).run(
-            out.size_, *data_, *out.data_, static_cast<cl_uint>(ndim()), pack(shape()), pack(stride()),
-            static_cast<cl_ulong>(offset()));
-        return out;
+    tensor<U, device::kind::opencl> tensor<T, device::kind::opencl>::astype() const {
+        if constexpr (std::is_same_v<T, U>) {
+            return copy();
+        } else {
+            if (requires_grad() && autograd::is_grad_enabled()) {
+                log::raise<log::code::opencl_usage>(
+                    "astype()", "gradients cannot cross element types; use detach().astype<U>()");
+            }
+            tensor<U, device::kind::opencl> out(context(), shape(), cognitive::layout::row_major);
+            if (out.size_ == 0) return out;
+            detail::cl::convert_kernel<T, U>(context()).run(
+                out.size_, *data_, *out.data_, static_cast<cl_uint>(ndim()), pack(shape()), pack(stride()),
+                static_cast<cl_ulong>(offset()));
+            return out;
+        }
     }
 
     // ---- argmax / argmin ------------------------------------------------------
     template<typename T>
     auto tensor<T, device::kind::opencl>::arg_all(detail::cl::reduce_op op, std::string_view where) const -> index_type {
         require_elements(where);
-        const std::size_t groups = std::min<std::size_t>(size_, 256);
+        const std::size_t groups = std::min(size_, detail::cl::reduction_width(*context()));
         index_type winners(context(), shape_t{groups}, cognitive::layout::row_major);
         index_type out(context(), shape_t{}, cognitive::layout::row_major);
         detail::cl::kernel<T>(context(), "arg_chunks", static_cast<int>(op)).run(
@@ -178,7 +210,17 @@ namespace cognitive {
         out_shape[d] = 1;
         index_type out(context(), std::move(out_shape), cognitive::layout::row_major);
         if (extent == 0 && out.size_ > 0) log::raise<log::code::reduce_empty>(where, shape_text(shape()));
-        if (out.size_ > 0) {
+        if (const std::size_t chunks = lane_chunks(out.size_, extent); chunks > 1) {
+            index_type winners(context(), shape_t{out.size_ * chunks}, cognitive::layout::row_major);
+            detail::cl::kernel<T>(context(), "arg_lane_chunks", static_cast<int>(op)).run(
+                winners.size_, *data_, *winners.data_, static_cast<cl_uint>(kept_shape.size()), pack(kept_shape),
+                pack(kept_stride), static_cast<cl_ulong>(offset()), static_cast<cl_ulong>(extent),
+                static_cast<cl_ulong>(stride()[d]), static_cast<cl_ulong>(chunks));
+            detail::cl::kernel<T>(context(), "arg_lanes_final", static_cast<int>(op)).run(
+                out.size_, *data_, *winners.data_, *out.data_, static_cast<cl_uint>(kept_shape.size()),
+                pack(kept_shape), pack(kept_stride), static_cast<cl_ulong>(offset()),
+                static_cast<cl_ulong>(stride()[d]), static_cast<cl_ulong>(chunks));
+        } else if (out.size_ > 0) {
             detail::cl::kernel<T>(context(), "arg_lanes", static_cast<int>(op)).run(
                 out.size_, *data_, *out.data_, static_cast<cl_uint>(kept_shape.size()), pack(kept_shape),
                 pack(kept_stride), static_cast<cl_ulong>(offset()), static_cast<cl_ulong>(extent),

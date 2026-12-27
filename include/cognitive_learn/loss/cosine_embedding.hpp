@@ -22,20 +22,21 @@
 #include <cognitive_learn/module.hpp>
 
 namespace cognitive::learn::loss {
-    template<typename T>
-    tensor<T> cosine_embedding(const tensor<T>& x1, const tensor<T>& x2, const tensor<T>& target,
+    template<typename T, device::kind D = device::kind::cpu>
+    tensor<T, D> cosine_embedding(const tensor<T, D>& x1, const tensor<T, D>& x2, const tensor<T, D>& target,
                                reduction how = reduction::mean, T margin = T{0}, std::ptrdiff_t dim = -1) {
         const std::ptrdiff_t d = detail::check_pair(x1, x2, target, dim, T{1}, T{-1}, "1 or -1", "cosine_embedding()");
+        const tensor<T, D> goal = detail::guard_target(target, T{1}, T{-1});
         const T tiny = T{1e-16};
         const T huge = std::numeric_limits<T>::max();
-        const tensor<T> norm1 = cognitive::clamp((x1 * x1).sum(d), tiny, huge).sqrt();
-        const tensor<T> norm2 = cognitive::clamp((x2 * x2).sum(d), tiny, huge).sqrt();
-        const tensor<T> cosine = (x1 * x2).sum(d) / (norm1 * norm2);
+        const tensor<T, D> norm1 = (x1 * x1).sum(d).clamp(tiny, huge).sqrt();
+        const tensor<T, D> norm2 = (x2 * x2).sum(d).clamp(tiny, huge).sqrt();
+        const tensor<T, D> cosine = (x1 * x2).sum(d) / (norm1 * norm2);
 
-        const tensor<T> one = tensor<T>::ones_like(target);
-        const tensor<T> similar = (one + target) * T{0.5};        // 1 where target is 1, else 0
-        const tensor<T> apart = cognitive::clamp(cosine - one * margin, T{0}, huge);
-        const tensor<T> per_sample = similar * (one - cosine) + (one - similar) * apart;
+        const tensor<T, D> one = tensor<T, D>::ones_like(goal);
+        const tensor<T, D> similar = (one + goal) * T{0.5};        // 1 where target is 1, else 0
+        const tensor<T, D> apart = (cosine - one * margin).clamp(T{0}, huge);
+        const tensor<T, D> per_sample = similar * (one - cosine) + (one - similar) * apart;
         return detail::apply_reduction(per_sample, how, "cosine_embedding");
     }
 }

@@ -37,3 +37,19 @@ namespace cognitive::learn::activation {
         return x;
     }
 }
+
+namespace cognitive::learn::activation {
+    /// OpenCL form. The backend argument is ignored.
+    template<backend::selector B = backend::automatic, typename T> requires properties::can_float_math<T>
+    tensor<T, device::kind::opencl> sigmoid(const tensor<T, device::kind::opencl>& a) {
+        tensor<T, device::kind::opencl> out = ((-a.detach()).exp() + T{1}).reciprocal();
+        if (autograd::needs_graph(a)) {
+            autograd::record(out, "Sigmoid", std::array{&a}, {nullptr, &out}, [x = a.detach(), y = out.detach()](const tensor<T, device::kind::opencl>& g) {
+                autograd::grad_list<T, device::kind::opencl> r;
+                r.emplace_back(g * y * (T{1} - y));
+                return r;
+            });
+        }
+        return out;
+    }
+}

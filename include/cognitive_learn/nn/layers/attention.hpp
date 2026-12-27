@@ -21,26 +21,32 @@
 #include <vector>
 
 namespace cognitive::learn::nn {
+    /// The weights of a `multi_head_attention` layer in the form the functions take (shared storage).
+    template<class T, device::kind V, class M>
+    functional::attention_weights<T, V> attention_weights_of(M& m) {
+        std::vector<tensor<T, V>*> p = m.parameters();    // q, q bias, k, k bias, v, v bias, out, out bias
+        return {*p[0], *p[2], *p[4], *p[6], *p[1], *p[3], *p[5], *p[7]};
+    }
+
     /// `functional::scaled_dot_product_attention` as a layer. One input means self-attention.
-    template<class T, backend::selector B = backend::automatic>
-    class scaled_dot_product_attention : public module<scaled_dot_product_attention<T, B>, T> {
+    template<class T, backend::selector B = backend::automatic, device::kind V = device::kind::cpu>
+    class scaled_dot_product_attention : public stateless_module<scaled_dot_product_attention<T, B, V>, T, V> {
         public:
         explicit scaled_dot_product_attention(functional::attention_options options = {}) : options_(options) {}
 
-        tensor<T> forward(const tensor<T>& x) { return forward(x, x, x); }
-        tensor<T> forward(const tensor<T>& q, const tensor<T>& k, const tensor<T>& v) {
+        tensor<T, V> forward(const tensor<T, V>& x) { return forward(x, x, x); }
+        tensor<T, V> forward(const tensor<T, V>& q, const tensor<T, V>& k, const tensor<T, V>& v) {
             functional::attention_options o = options_;
             o.training = this->training();
             return functional::scaled_dot_product_attention<B>(q, k, v, o);
         }
-        void collect_parameters(std::vector<tensor<T>*>&) {}
 
         private:
         functional::attention_options options_;
     };
 
-    template<class T, backend::selector B = backend::automatic>
-    class multi_head_attention : public module<multi_head_attention<T, B>, T> {
+    template<class T, backend::selector B = backend::automatic, device::kind V = device::kind::cpu>
+    class multi_head_attention : public module<multi_head_attention<T, B, V>, T, V> {
         public:
         /// @param embed       width of the query and of the result
         /// @param num_heads   must divide `embed`
@@ -55,19 +61,18 @@ namespace cognitive::learn::nn {
               out_(embed, embed, batch_layout::batch_first) {}
 
         /// Self-attention.
-        tensor<T> forward(const tensor<T>& x) { return forward(x, x, x); }
+        tensor<T, V> forward(const tensor<T, V>& x) { return forward(x, x, x); }
 
         /// `mask` is added to the scores and broadcasts to {N, heads, L, S}.
-        tensor<T> forward(const tensor<T>& query, const tensor<T>& key, const tensor<T>& value,
-                          const tensor<T>* mask = nullptr) {
-            std::vector<tensor<T>*> p = this->parameters();    // q, q bias, k, k bias, v, v bias, out, out bias
-            const functional::attention_weights<T> w{*p[0], *p[2], *p[4], *p[6], *p[1], *p[3], *p[5], *p[7]};
+        tensor<T, V> forward(const tensor<T, V>& query, const tensor<T, V>& key, const tensor<T, V>& value,
+                          const tensor<T, V>* mask = nullptr) {
+            const functional::attention_weights<T, V> w = attention_weights_of<T, V>(*this);
             functional::multi_head_options o = options_;
             o.attention.training = this->training();
             return functional::multi_head_attention<B>(query, key, value, heads_, w, o, mask);
         }
 
-        void collect_parameters(std::vector<tensor<T>*>& out) {
+        void collect_parameters(std::vector<tensor<T, V>*>& out) {
             q_.collect_parameters(out);
             k_.collect_parameters(out);
             v_.collect_parameters(out);
@@ -86,42 +91,42 @@ namespace cognitive::learn::nn {
 
         std::size_t heads_;
         functional::multi_head_options options_;
-        linear<T> q_, k_, v_, out_;
+        linear<T, V> q_, k_, v_, out_;
     };
 
     /// Projected attention of a sequence to itself.
-    template<class T, backend::selector B = backend::automatic>
-    class self_attention : public module<self_attention<T, B>, T> {
+    template<class T, backend::selector B = backend::automatic, device::kind V = device::kind::cpu>
+    class self_attention : public module<self_attention<T, B, V>, T, V> {
         public:
         explicit self_attention(std::size_t embed, std::size_t num_heads = 1, functional::multi_head_options options = {})
             : attention_(embed, num_heads, options) {}
 
-        tensor<T> forward(const tensor<T>& x) {
+        tensor<T, V> forward(const tensor<T, V>& x) {
             attention_.train(this->training());
             return attention_.forward(x);
         }
-        void collect_parameters(std::vector<tensor<T>*>& out) { attention_.collect_parameters(out); }
+        void collect_parameters(std::vector<tensor<T, V>*>& out) { attention_.collect_parameters(out); }
 
         private:
-        multi_head_attention<T, B> attention_;
+        multi_head_attention<T, B, V> attention_;
     };
 
     /// Projected attention of `x` to a second sequence.
-    template<class T, backend::selector B = backend::automatic>
-    class cross_attention : public module<cross_attention<T, B>, T> {
+    template<class T, backend::selector B = backend::automatic, device::kind V = device::kind::cpu>
+    class cross_attention : public module<cross_attention<T, B, V>, T, V> {
         public:
         explicit cross_attention(std::size_t embed, std::size_t num_heads = 1, functional::multi_head_options options = {},
                                  std::size_t context = 0)
             : attention_(embed, num_heads, options, context) {}
 
-        tensor<T> forward(const tensor<T>& x, const tensor<T>& context) {
+        tensor<T, V> forward(const tensor<T, V>& x, const tensor<T, V>& context) {
             attention_.train(this->training());
             return attention_.forward(x, context, context);
         }
-        tensor<T> operator()(const tensor<T>& x, const tensor<T>& context) { return forward(x, context); }
-        void collect_parameters(std::vector<tensor<T>*>& out) { attention_.collect_parameters(out); }
+        tensor<T, V> operator()(const tensor<T, V>& x, const tensor<T, V>& context) { return forward(x, context); }
+        void collect_parameters(std::vector<tensor<T, V>*>& out) { attention_.collect_parameters(out); }
 
         private:
-        multi_head_attention<T, B> attention_;
+        multi_head_attention<T, B, V> attention_;
     };
 }

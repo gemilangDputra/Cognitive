@@ -19,13 +19,13 @@
 #include <cognitive_learn/loss/one_hot.hpp>
 
 namespace cognitive::learn::loss {
-    template<typename T, typename I>
-    tensor<T> sparse_categorical_cross_entropy_with_logits(const tensor<T>& logits, const tensor<I>& target,
+    template<typename T, typename I, device::kind D = device::kind::cpu>
+    tensor<T, D> sparse_categorical_cross_entropy_with_logits(const tensor<T, D>& logits, const tensor<I, D>& target,
                                                            reduction how = reduction::mean, std::ptrdiff_t dim = -1) {
         constexpr const char* where = "sparse_categorical_cross_entropy_with_logits()";
         const std::size_t d = shape::normalize_dim(dim, logits.ndim(), where);
         const shape_t& full = logits.shape();
-        const tensor<T> one_hot = detail::one_hot_targets<T>(full, target, d, where);
+        const tensor<T, D> one_hot = detail::one_hot_targets<T>(full, target, d, where);
         return categorical_cross_entropy_with_logits(logits, one_hot, how, dim);
 
     }

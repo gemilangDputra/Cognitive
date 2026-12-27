@@ -22,15 +22,15 @@
 namespace cognitive::learn::loss {
     /// `log_probs` must already be logarithms (log-softmax output). For raw scores use
     /// `sparse_categorical_cross_entropy_with_logits`.
-    template<typename T, typename I>
-    tensor<T> nll(const tensor<T>& log_probs, const tensor<I>& target,
+    template<typename T, typename I, device::kind D = device::kind::cpu>
+    tensor<T, D> nll(const tensor<T, D>& log_probs, const tensor<I, D>& target,
                   reduction how = reduction::mean, std::ptrdiff_t dim = -1) {
         const std::size_t d = shape::normalize_dim(dim, log_probs.ndim(), "nll()");
-        const tensor<T> one_hot = detail::one_hot_targets<T>(log_probs.shape(), target, d, "nll()");
+        const tensor<T, D> one_hot = detail::one_hot_targets<T>(log_probs.shape(), target, d, "nll()");
         // -inf (the log of 0) in a class that is not the target must not turn 0 * -inf into NaN.
-        const tensor<T> finite = cognitive::clamp(log_probs, std::numeric_limits<T>::lowest(),
+        const tensor<T, D> finite = log_probs.clamp(std::numeric_limits<T>::lowest(),
                                                   std::numeric_limits<T>::max());
-        const tensor<T> per_sample = -(one_hot * finite).sum(static_cast<std::ptrdiff_t>(d));
+        const tensor<T, D> per_sample = -(one_hot * finite).sum(static_cast<std::ptrdiff_t>(d));
         return detail::apply_reduction(per_sample, how, "nll");
     }
 }
