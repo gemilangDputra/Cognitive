@@ -7,3 +7,4 @@ libraries/
 *.jpeg
 *.png
 dataset/
+.vscode/

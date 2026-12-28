@@ -59,10 +59,10 @@ namespace cognitive::detail::cl {
             } else if (v < -static_cast<long double>(largest)) {
                 out.lo = -inf; out.hi = -largest; out.exact = false;
             } else {
-                const T near = static_cast<T>(v);
-                out.lo = out.hi = near;
-                if (static_cast<long double>(near) < v) { out.hi = std::nextafter(near, inf); out.exact = false; }
-                else if (static_cast<long double>(near) > v) { out.lo = std::nextafter(near, -inf); out.exact = false; }
+                const T nearest = static_cast<T>(v);
+                out.lo = out.hi = nearest;
+                if (static_cast<long double>(nearest) < v) { out.hi = std::nextafter(nearest, inf); out.exact = false; }
+                else if (static_cast<long double>(nearest) > v) { out.lo = std::nextafter(nearest, -inf); out.exact = false; }
             }
         }
         return out;

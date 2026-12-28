@@ -21,6 +21,10 @@ set(COGNITIVE_LEARN_TESTS
     learn_functional
     learn_sequence
     learn_conv
+    learn_tree_regression
+    learn_linear_regression
+    learn_more_regression
+    learn_tree_classification
 )
 
 if(COGNITIVE_USE_OPENCL)

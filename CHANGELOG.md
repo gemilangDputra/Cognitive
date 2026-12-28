@@ -1,5 +1,26 @@
 # Changelog
 
+## [1.4.0] - 2026-12-28
+
+### Added
+
+- Learn: regression models in `cognitive_learn/regression/`, all with `fit` and `predict`:
+  - `linear_regressor`: closed form or gradient descent, with an optional intercept and a loss history.
+  - `ridge_regressor` (L2 penalty) and `lasso_regressor` (L1 penalty, coordinate descent).
+  - `knn_regressor`: brute-force search with uniform or distance weights.
+  - `decision_tree_regressor` and `random_forest_regressor` (bootstrap samples, parallel training through `n_jobs`).
+- Learn: classifiers in `cognitive_learn/classification/`: `decision_tree_classifier` (Gini or entropy) and `random_forest_classifier`, both with `predict` and `predict_proba`.
+- Error codes `E1058`-`E1064` and `E1066`, and warning `W1065` for a lasso fit that does not converge.
+- Tests `learn_linear_regression`, `learn_tree_regression`, `learn_more_regression` and `learn_tree_classification`.
+
+### Fixed
+
+- OpenCL: renamed a variable called `near` to `nearest` in `opencl_ops.hpp`. It clashed with the `near` macro of the Windows headers and stopped the build.
+
+### Notes
+
+- Linear and ridge regression compute on the device of their tensors. Lasso, KNN and the tree models work on the host and copy OpenCL tensors there and back.
+
 ## [1.3.0] - 2026-12-27
 
 ### Added
