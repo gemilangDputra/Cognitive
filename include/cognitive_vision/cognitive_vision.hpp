@@ -39,6 +39,8 @@
  *   image_processing/          operations on pictures, one folder (and namespace) per family
  *     color/  geometry/  filter/  edge/  feature/  segmentation/  morphology/
  *
+ *   opencl/                    vision::cl_image and the operations on it (needs COGNITIVE_USE_OPENCL)
+ *
  *   video/                     moving pictures
  *     pixel_format.hpp, video_frame.hpp, video_reader.hpp
  *     video_options.hpp, video_writer.hpp, load_options.hpp, io.hpp  (encoding, load_video, save_video)
@@ -79,6 +81,11 @@
 #include <cognitive_vision/image_processing/segmentation/mask.hpp>
 #include <cognitive_vision/image_processing/segmentation/kmeans.hpp>
 #include <cognitive_vision/image_processing/morphology/morphology.hpp>
+
+// Empty without OpenCL.
+#include <cognitive_vision/opencl/image.hpp>
+#include <cognitive_vision/opencl/image_processing.hpp>
+#include <cognitive_vision/opencl/batch.hpp>
 
 #include <cognitive_vision/video/pixel_format.hpp>
 #include <cognitive_vision/video/video_frame.hpp>

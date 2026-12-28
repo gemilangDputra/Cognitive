@@ -11,32 +11,42 @@
 #include <cognitive_vision/image_processing/edge/canny.hpp>
 #include <cognitive_vision/image_processing/edge/derivative.hpp>
 #include <cognitive_vision/image_processing/feature/hough.hpp>
+#include "image_processing/feature/hough_steps.hpp"
 
-namespace cognitive::vision::feature {
+namespace cognitive::vision::detail {
+    using feature::circle;
+    using feature::hough_line;
+    using feature::line_segment;
+
     namespace {
         constexpr double pi = 3.14159265358979323846;
 
         void require_positive(double value, const char* what, const char* where) {
             if (!(value > 0.0)) log::raise<log::code::sigma_invalid>(where, what, value);
         }
+    }
 
-        /// 1 where the mask is non-zero (NaN counts as 0).
-        std::vector<std::uint8_t> edge_bits(const image& edges, const char* where) {
-            detail::require_channels(edges, where, 1);
-            const auto access = detail::read_pixels(edges);
-            const float* src = access.data();
-            std::vector<std::uint8_t> bits(edges.size());
-            for (std::size_t i = 0; i < bits.size(); ++i) bits[i] = src[i] > 0.0f ? 1 : 0;
-            return bits;
+    void check_hough_lines(const feature::hough_line_params& p) {
+        require_positive(p.rho_resolution, "rho_resolution", "hough_lines()");
+        require_positive(p.theta_resolution, "theta_resolution", "hough_lines()");
+    }
+
+    void check_hough_segments(const feature::hough_segment_params& p) {
+        require_positive(p.min_length, "min_length", "hough_segments()");
+        if (!(p.max_gap >= 0.0)) log::raise<log::code::sigma_invalid>("hough_segments()", "max_gap (at least 0)", p.max_gap);
+    }
+
+    void check_hough_circles(std::size_t min_radius, std::size_t max_radius, const feature::hough_circle_params& p) {
+        if (min_radius < 1 || min_radius > max_radius) {
+            log::raise<log::code::radius_range>("hough_circles()", min_radius, max_radius);
+        }
+        require_positive(p.canny_threshold, "canny_threshold", "hough_circles()");
+        if (!(p.vote_ratio > 0.0 && p.vote_ratio <= 1.0)) {
+            log::raise<log::code::sigma_invalid>("hough_circles()", "vote_ratio (and at most 1)", p.vote_ratio);
         }
     }
 
-    std::vector<hough_line> hough_lines(const image& edges, const hough_line_params& p) {
-        require_positive(p.rho_resolution, "rho_resolution", "hough_lines()");
-        require_positive(p.theta_resolution, "theta_resolution", "hough_lines()");
-        const std::vector<std::uint8_t> bits = edge_bits(edges, "hough_lines()");
-        const std::size_t h = edges.height(), w = edges.width();
-
+    hough_space make_hough_space(std::size_t h, std::size_t w, const feature::hough_line_params& p) {
         const std::size_t n_theta = static_cast<std::size_t>(std::ceil(180.0 / p.theta_resolution));
         const std::ptrdiff_t rho_max = static_cast<std::ptrdiff_t>(std::ceil(std::hypot(double(h), double(w)) / p.rho_resolution));
         const std::size_t n_rho = static_cast<std::size_t>(2 * rho_max + 1);
@@ -48,18 +58,13 @@ namespace cognitive::vision::feature {
             sin_t[t] = std::sin(angle);
         }
 
-        std::vector<std::uint32_t> acc(n_theta * n_rho, 0);
-        for (std::size_t y = 0; y < h; ++y) {
-            for (std::size_t x = 0; x < w; ++x) {
-                if (!bits[y * w + x]) continue;
-                for (std::size_t t = 0; t < n_theta; ++t) {
-                    const double rho = static_cast<double>(x) * cos_t[t] + static_cast<double>(y) * sin_t[t];
-                    const std::ptrdiff_t r = std::lround(rho / p.rho_resolution) + rho_max;
-                    if (r >= 0 && r < static_cast<std::ptrdiff_t>(n_rho)) ++acc[t * n_rho + static_cast<std::size_t>(r)];
-                }
-            }
-        }
+        return {n_theta, n_rho, rho_max, std::move(cos_t), std::move(sin_t)};
+    }
 
+    std::vector<hough_line> line_peaks(const std::uint32_t* acc, const hough_space& space,
+                                       const feature::hough_line_params& p) {
+        const std::size_t n_theta = space.n_theta, n_rho = space.n_rho;
+        const std::ptrdiff_t rho_max = space.rho_max;
         // Peaks: at least `threshold` votes and a maximum of the 3x3 cells around (the first of equal cells wins).
         std::vector<hough_line> lines;
         for (std::size_t t = 0; t < n_theta; ++t) {
@@ -88,14 +93,10 @@ namespace cognitive::vision::feature {
         return lines;
     }
 
-    std::vector<line_segment> hough_segments(const image& edges, const hough_segment_params& p) {
-        require_positive(p.min_length, "min_length", "hough_segments()");
-        if (!(p.max_gap >= 0.0)) log::raise<log::code::sigma_invalid>("hough_segments()", "max_gap (at least 0)", p.max_gap);
-        const hough_line_params line_params{p.rho_resolution, p.theta_resolution, p.threshold, 0};
-        const std::vector<hough_line> lines = hough_lines(edges, line_params);
-
-        std::vector<std::uint8_t> bits = edge_bits(edges, "hough_segments()");
-        const std::ptrdiff_t h = static_cast<std::ptrdiff_t>(edges.height()), w = static_cast<std::ptrdiff_t>(edges.width());
+    std::vector<line_segment> walk_segments(std::vector<std::uint8_t>& bits, std::size_t height, std::size_t width,
+                                            const std::vector<hough_line>& lines,
+                                            const feature::hough_segment_params& p) {
+        const std::ptrdiff_t h = static_cast<std::ptrdiff_t>(height), w = static_cast<std::ptrdiff_t>(width);
         const double reach = std::hypot(double(h), double(w)) + 1.0;
 
         std::vector<line_segment> segments;
@@ -148,15 +149,109 @@ namespace cognitive::vision::feature {
         return segments;
     }
 
+    std::vector<circle_vote> circle_votes(const float* mask, const float* gx, const float* gy, std::size_t h,
+                                          std::size_t w) {
+        std::vector<circle_vote> votes;
+        for (std::size_t y = 0; y < h; ++y) {
+            for (std::size_t x = 0; x < w; ++x) {
+                const std::size_t i = y * w + x;
+                if (!(mask[i] > 0.0f)) continue;
+                const double length = std::hypot(double(gx[i]), double(gy[i]));
+                if (!(length > 0.0)) continue;
+                votes.push_back({double(x), double(y), gx[i] / length, gy[i] / length});
+            }
+        }
+        return votes;
+    }
+
+    void circle_peaks(const std::uint32_t* box, std::size_t h, std::size_t w, std::size_t radius,
+                      const feature::hough_circle_params& p, std::vector<circle_candidate>& found) {
+        const double r = static_cast<double>(radius);
+            const double needed = std::max(3.0, p.vote_ratio * 2.0 * pi * r);
+            for (std::size_t y = 0; y < h; ++y) {
+                for (std::size_t x = 0; x < w; ++x) {
+                    const std::uint32_t v = box[y * w + x];
+                    if (static_cast<double>(v) < needed) continue;
+                    bool peak = true;
+                    for (int dy = -1; dy <= 1 && peak; ++dy) {
+                        for (int dx = -1; dx <= 1; ++dx) {
+                            if (dx == 0 && dy == 0) continue;
+                            const std::ptrdiff_t ny = static_cast<std::ptrdiff_t>(y) + dy, nx = static_cast<std::ptrdiff_t>(x) + dx;
+                            if (ny < 0 || nx < 0 || ny >= static_cast<std::ptrdiff_t>(h) || nx >= static_cast<std::ptrdiff_t>(w)) continue;
+                            const std::uint32_t n = box[static_cast<std::size_t>(ny) * w + static_cast<std::size_t>(nx)];
+                            const bool earlier = ny < static_cast<std::ptrdiff_t>(y) || (ny == static_cast<std::ptrdiff_t>(y) && nx < static_cast<std::ptrdiff_t>(x));
+                            if (n > v || (n == v && earlier)) { peak = false; break; }
+                        }
+                    }
+                    if (peak) found.push_back({double(x), double(y), r, v / (2.0 * pi * r), v});
+                }
+            }
+    }
+
+    std::vector<circle> choose_circles(std::vector<circle_candidate>& found, std::size_t min_radius,
+                                       const feature::hough_circle_params& p) {
+        std::stable_sort(found.begin(), found.end(), [](const circle_candidate& a, const circle_candidate& b) { return a.score > b.score; });
+        const double merge = p.min_distance > 0.0 ? p.min_distance : static_cast<double>(min_radius);
+        std::vector<circle> chosen;
+        for (const circle_candidate& c : found) {
+            bool distinct = true;
+            for (const circle& k : chosen) {
+                if (std::hypot(c.x - k.x, c.y - k.y) < merge && std::fabs(c.radius - k.radius) < merge) { distinct = false; break; }
+            }
+            if (!distinct) continue;
+            chosen.push_back({c.x, c.y, c.radius, c.votes});
+            if (p.max_circles != 0 && chosen.size() >= p.max_circles) break;
+        }
+        return chosen;
+    }
+}
+
+namespace cognitive::vision::feature {
+    namespace {
+        /// 1 where the mask is non-zero (NaN counts as 0).
+        std::vector<std::uint8_t> edge_bits(const image& edges, const char* where) {
+            detail::require_channels(edges, where, 1);
+            const auto access = detail::read_pixels(edges);
+            const float* src = access.data();
+            std::vector<std::uint8_t> bits(edges.size());
+            for (std::size_t i = 0; i < bits.size(); ++i) bits[i] = src[i] > 0.0f ? 1 : 0;
+            return bits;
+        }
+    }
+
+    std::vector<hough_line> hough_lines(const image& edges, const hough_line_params& p) {
+        detail::check_hough_lines(p);
+        const std::vector<std::uint8_t> bits = edge_bits(edges, "hough_lines()");
+        const std::size_t h = edges.height(), w = edges.width();
+        const detail::hough_space space = detail::make_hough_space(h, w, p);
+        const std::size_t n_theta = space.n_theta, n_rho = space.n_rho;
+
+        std::vector<std::uint32_t> acc(n_theta * n_rho, 0);
+        for (std::size_t y = 0; y < h; ++y) {
+            for (std::size_t x = 0; x < w; ++x) {
+                if (!bits[y * w + x]) continue;
+                for (std::size_t t = 0; t < n_theta; ++t) {
+                    const double rho = static_cast<double>(x) * space.cos_t[t] + static_cast<double>(y) * space.sin_t[t];
+                    const std::ptrdiff_t r = std::lround(rho / p.rho_resolution) + space.rho_max;
+                    if (r >= 0 && r < static_cast<std::ptrdiff_t>(n_rho)) ++acc[t * n_rho + static_cast<std::size_t>(r)];
+                }
+            }
+        }
+
+        return detail::line_peaks(acc.data(), space, p);
+    }
+
+    std::vector<line_segment> hough_segments(const image& edges, const hough_segment_params& p) {
+        detail::check_hough_segments(p);
+        const hough_line_params line_params{p.rho_resolution, p.theta_resolution, p.threshold, 0};
+        const std::vector<hough_line> lines = hough_lines(edges, line_params);
+        std::vector<std::uint8_t> bits = edge_bits(edges, "hough_segments()");
+        return detail::walk_segments(bits, edges.height(), edges.width(), lines, p);
+    }
+
     std::vector<circle> hough_circles(const image& img, std::size_t min_radius, std::size_t max_radius,
                                       const hough_circle_params& p) {
-        if (min_radius < 1 || min_radius > max_radius) {
-            log::raise<log::code::radius_range>("hough_circles()", min_radius, max_radius);
-        }
-        require_positive(p.canny_threshold, "canny_threshold", "hough_circles()");
-        if (!(p.vote_ratio > 0.0 && p.vote_ratio <= 1.0)) {
-            log::raise<log::code::sigma_invalid>("hough_circles()", "vote_ratio (and at most 1)", p.vote_ratio);
-        }
+        detail::check_hough_circles(min_radius, max_radius, p);
 
         const image gray = color::to_grayscale(img);
         const image mask = edge::canny(gray, p.canny_threshold / 2.0, p.canny_threshold);
@@ -164,31 +259,15 @@ namespace cognitive::vision::feature {
         const image gy = edge::sobel_y(gray, border_mode::replicate);
         const std::size_t h = gray.height(), w = gray.width();
 
-        // Every edge pixel with the unit vector of its gradient.
-        struct vote { double x, y, ux, uy; };
-        std::vector<vote> votes;
-        {
-            const auto m = detail::read_pixels(mask);
-            const auto ax = detail::read_pixels(gx);
-            const auto ay = detail::read_pixels(gy);
-            for (std::size_t y = 0; y < h; ++y) {
-                for (std::size_t x = 0; x < w; ++x) {
-                    const std::size_t i = y * w + x;
-                    if (!(m.data()[i] > 0.0f)) continue;
-                    const double length = std::hypot(double(ax.data()[i]), double(ay.data()[i]));
-                    if (!(length > 0.0)) continue;
-                    votes.push_back({double(x), double(y), ax.data()[i] / length, ay.data()[i] / length});
-                }
-            }
-        }
+        const std::vector<detail::circle_vote> votes = detail::circle_votes(
+            detail::read_pixels(mask).data(), detail::read_pixels(gx).data(), detail::read_pixels(gy).data(), h, w);
 
-        struct candidate { double x, y, radius, score; std::size_t votes; };
-        std::vector<candidate> found;
+        std::vector<detail::circle_candidate> found;
         std::vector<std::uint32_t> acc(h * w), rows(h * w), box(h * w);
         for (std::size_t radius = min_radius; radius <= max_radius; ++radius) {
             std::fill(acc.begin(), acc.end(), 0u);
             const double r = static_cast<double>(radius);
-            for (const vote& v : votes) {
+            for (const detail::circle_vote& v : votes) {
                 for (const double sign : {1.0, -1.0}) {
                     const std::ptrdiff_t cx = std::lround(v.x + sign * r * v.ux), cy = std::lround(v.y + sign * r * v.uy);
                     if (cx >= 0 && cy >= 0 && cx < static_cast<std::ptrdiff_t>(w) && cy < static_cast<std::ptrdiff_t>(h)) {
@@ -211,39 +290,8 @@ namespace cognitive::vision::feature {
                     box[static_cast<std::size_t>(y) * w + static_cast<std::size_t>(x)] =
                         at(rows, y - 2, x) + at(rows, y - 1, x) + at(rows, y, x) + at(rows, y + 1, x) + at(rows, y + 2, x);
 
-            const double needed = std::max(3.0, p.vote_ratio * 2.0 * pi * r);
-            for (std::size_t y = 0; y < h; ++y) {
-                for (std::size_t x = 0; x < w; ++x) {
-                    const std::uint32_t v = box[y * w + x];
-                    if (static_cast<double>(v) < needed) continue;
-                    bool peak = true;
-                    for (int dy = -1; dy <= 1 && peak; ++dy) {
-                        for (int dx = -1; dx <= 1; ++dx) {
-                            if (dx == 0 && dy == 0) continue;
-                            const std::ptrdiff_t ny = static_cast<std::ptrdiff_t>(y) + dy, nx = static_cast<std::ptrdiff_t>(x) + dx;
-                            if (ny < 0 || nx < 0 || ny >= static_cast<std::ptrdiff_t>(h) || nx >= static_cast<std::ptrdiff_t>(w)) continue;
-                            const std::uint32_t n = box[static_cast<std::size_t>(ny) * w + static_cast<std::size_t>(nx)];
-                            const bool earlier = ny < static_cast<std::ptrdiff_t>(y) || (ny == static_cast<std::ptrdiff_t>(y) && nx < static_cast<std::ptrdiff_t>(x));
-                            if (n > v || (n == v && earlier)) { peak = false; break; }
-                        }
-                    }
-                    if (peak) found.push_back({double(x), double(y), r, v / (2.0 * pi * r), v});
-                }
-            }
+            detail::circle_peaks(box.data(), h, w, radius, p, found);
         }
-
-        std::stable_sort(found.begin(), found.end(), [](const candidate& a, const candidate& b) { return a.score > b.score; });
-        const double merge = p.min_distance > 0.0 ? p.min_distance : static_cast<double>(min_radius);
-        std::vector<circle> chosen;
-        for (const candidate& c : found) {
-            bool distinct = true;
-            for (const circle& k : chosen) {
-                if (std::hypot(c.x - k.x, c.y - k.y) < merge && std::fabs(c.radius - k.radius) < merge) { distinct = false; break; }
-            }
-            if (!distinct) continue;
-            chosen.push_back({c.x, c.y, c.radius, c.votes});
-            if (p.max_circles != 0 && chosen.size() >= p.max_circles) break;
-        }
-        return chosen;
+        return detail::choose_circles(found, min_radius, p);
     }
 }

@@ -31,17 +31,7 @@ namespace cognitive::detail {
         const matrix_batch am = matrix_batch_of(a.shape(), where);
         if (am.rows != am.cols) log::raise<log::code::linalg_not_square>(where, shape_text(a.shape()));
         const std::size_t n = am.rows;
-        std::size_t nrhs = 1;
-        if (b.ndim() == 1 && a.ndim() == 2) {
-            if (b.shape()[0] != n) log::raise<log::code::linalg_rhs_shape>(where, shape_text(b.shape()), shape_text(a.shape()));
-        } else {
-            if (b.ndim() < 2) log::raise<log::code::linalg_rhs_shape>(where, shape_text(b.shape()), shape_text(a.shape()));
-            const matrix_batch bm = matrix_batch_of(b.shape(), where);
-            if (bm.rows != n || bm.batch != am.batch) {
-                log::raise<log::code::linalg_rhs_shape>(where, shape_text(b.shape()), shape_text(a.shape()));
-            }
-            nrhs = bm.cols;
-        }
+        const std::size_t nrhs = solve_columns(a.shape(), b.shape(), am, where);
         tensor<T> out = tensor<T>::empty(b.shape());
         if (n == 0 || nrhs == 0 || am.count == 0) return out;
 
@@ -71,16 +61,16 @@ namespace cognitive::detail {
         return out;
     }
 
-    template<backend::selector B, typename T>
-    tensor<T> solve_impl(const tensor<T>& a, const tensor<T>& b, std::string_view where) {
-        tensor<T> out = solve_core<B>(a, b, where);
+    template<backend::selector B, typename T, device::kind D>
+    tensor<T, D> solve_impl(const tensor<T, D>& a, const tensor<T, D>& b, std::string_view where) {
+        tensor<T, D> out = solve_core<B>(a, b, where);
         if constexpr (autograd::differentiable<T>) {
             if (autograd::needs_graph(a, b)) {
                 autograd::record(out, "Solve", std::array{&a, &b}, {&a, a.requires_grad() ? &out : nullptr},
-                    [a, b, x = out.detach(), na = a.requires_grad(), nb = b.requires_grad()](const tensor<T>& g) {
+                    [a, b, x = out.detach(), na = a.requires_grad(), nb = b.requires_grad()](const tensor<T, D>& g) {
                         // a x = b:  gb = a^-T g,  ga = -gb x^T
-                        autograd::grad_list<T> r(2);
-                        const tensor<T> gb = solve_core<backend::automatic>(transpose_last(a.detach()), g, "backward()");
+                        autograd::grad_list<T, D> r(2);
+                        const tensor<T, D> gb = solve_core<backend::automatic>(transpose_last(a.detach()), g, "backward()");
                         if (nb) r[1] = gb;
                         if (na) {
                             if (b.ndim() == 1 && a.ndim() == 2) r[0] = -(gb.unsqueeze(1).matmul(x.unsqueeze(0)));
@@ -93,28 +83,21 @@ namespace cognitive::detail {
         return out;
     }
 
-    template<backend::selector B, typename T>
-    tensor<T> inv_core(const tensor<T>& a, std::string_view where) {
-        const matrix_batch am = matrix_batch_of(a.shape(), where);
-        if (am.rows != am.cols) log::raise<log::code::linalg_not_square>(where, shape_text(a.shape()));
-        tensor<T> identity = tensor<T>::zeros(a.shape());
-        {
-            auto write = identity.request_write();
-            const std::size_t n = am.rows;
-            identity_batch(write.data(), n, am.count);
-        }
-        return solve_core<B>(a, identity, where);
+    template<backend::selector B, typename T, device::kind D>
+    tensor<T, D> inv_core(const tensor<T, D>& a, std::string_view where) {
+        const matrix_batch am = square_batch_of(a.shape(), where);
+        return solve_core<B>(a, identity_of(a), where);
     }
 
-    template<backend::selector B, typename T>
-    tensor<T> inv_impl(const tensor<T>& a, std::string_view where) {
-        tensor<T> out = inv_core<B>(a, where);
+    template<backend::selector B, typename T, device::kind D>
+    tensor<T, D> inv_impl(const tensor<T, D>& a, std::string_view where) {
+        tensor<T, D> out = inv_core<B>(a, where);
         if constexpr (autograd::differentiable<T>) {
             if (autograd::needs_graph(a)) {
-                autograd::record(out, "Inv", std::array{&a}, {&out}, [y = out.detach()](const tensor<T>& g) {
+                autograd::record(out, "Inv", std::array{&a}, {&out}, [y = out.detach()](const tensor<T, D>& g) {
                     // y = a^-1:  ga = -y^T g y^T
-                    const tensor<T> yt = transpose_last(y);
-                    autograd::grad_list<T> r;
+                    const tensor<T, D> yt = transpose_last(y);
+                    autograd::grad_list<T, D> r;
                     r.emplace_back(-(yt.matmul(g).matmul(yt)));
                     return r;
                 });
@@ -123,10 +106,9 @@ namespace cognitive::detail {
         return out;
     }
 
+    /// The determinants on the CPU (no graph).
     template<backend::selector B, typename T>
-    tensor<T> det_impl(const tensor<T>& a, std::string_view where) {
-        const matrix_batch am = matrix_batch_of(a.shape(), where);
-        if (am.rows != am.cols) log::raise<log::code::linalg_not_square>(where, shape_text(a.shape()));
+    tensor<T> det_core(const tensor<T>& a, const matrix_batch& am, std::string_view where) {
         const std::size_t n = am.rows;
         tensor<T> out = tensor<T>::full(am.batch, T{1});
         std::size_t failed = 0;
@@ -148,19 +130,23 @@ namespace cognitive::detail {
                 return 0;
             });
         }
-        if (status != 0) {
-            log::raise<log::code::det_out_of_range>(where, failed,
-                                                   status == static_cast<int>(backend::det_status::overflow) ? "overflows" : "underflows");
-        }
+        if (status != 0) raise_det_range(where, failed, status);
+        return out;
+    }
+
+    template<backend::selector B, typename T, device::kind D>
+    tensor<T, D> det_impl(const tensor<T, D>& a, std::string_view where) {
+        const matrix_batch am = square_batch_of(a.shape(), where);
+        tensor<T, D> out = det_core<B>(a, am, where);
         if constexpr (autograd::differentiable<T>) {
             if (autograd::needs_graph(a)) {
-                autograd::record(out, "Det", std::array{&a}, {&a, &out}, [a, d = out.detach(), batch = am.batch](const tensor<T>& g) {
+                autograd::record(out, "Det", std::array{&a}, {&a, &out}, [a, d = out.detach(), batch = am.batch](const tensor<T, D>& g) {
                     // d(det a) = det(a) a^-T
                     std::vector<std::ptrdiff_t> column(batch.begin(), batch.end());
                     column.push_back(1);
                     column.push_back(1);
-                    const tensor<T> scale = (g * d).reshape(column);
-                    autograd::grad_list<T> r;
+                    const tensor<T, D> scale = (g * d).reshape(column);
+                    autograd::grad_list<T, D> r;
                     r.emplace_back(scale * transpose_last(inv_core<backend::automatic>(a.detach(), "backward()")));
                     return r;
                 });

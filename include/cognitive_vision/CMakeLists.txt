@@ -6,6 +6,8 @@
 # Reads COGNITIVE_VISION_LINK_TARGETS (ffmpeg, stb_image) from Vision.cmake.
 # ==============================================================================
 
+include(GNUInstallDirs)
+
 add_library(cognitive_vision
     src/image/border.cpp
     src/image/convert.cpp
@@ -60,3 +62,29 @@ target_link_libraries(cognitive_vision PRIVATE ${COGNITIVE_VISION_LINK_TARGETS})
 # The private helpers are included as "detail/...", "image_processing/...": relative to src/.
 target_include_directories(cognitive_vision PRIVATE src)
 target_compile_features(cognitive_vision PUBLIC cxx_std_20)
+
+# OpenCL image processing (vision::cl_image). Kernels: opencl/program/vision.cl, read at run time.
+if(COGNITIVE_USE_OPENCL)
+    target_sources(cognitive_vision PRIVATE
+        src/opencl/batch.cpp
+        src/opencl/color.cpp
+        src/opencl/edge.cpp
+        src/opencl/feature.cpp
+        src/opencl/hough.cpp
+        src/opencl/kmeans.cpp
+        src/opencl/filter.cpp
+        src/opencl/geometry.cpp
+        src/opencl/image.cpp
+        src/opencl/inplace.cpp
+        src/opencl/methods.cpp
+        src/opencl/morphology_segmentation.cpp)
+    # Where vision.cl is. The library itself only knows the source tree; programs get the directory that
+    # matches how they found the library (in the build: the source tree; installed: under the prefix the
+    # package is in now, also after `cmake --install --prefix` or moving it) and hand it to the library
+    # (opencl/image.hpp).
+    target_compile_definitions(cognitive_vision
+        PRIVATE
+            "COGNITIVE_VISION_OPENCL_SOURCE_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/opencl/program\""
+        INTERFACE
+            "COGNITIVE_VISION_OPENCL_KERNEL_DIR=\"$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/opencl/program>$<INSTALL_INTERFACE:$<INSTALL_PREFIX>/${CMAKE_INSTALL_INCLUDEDIR}/cognitive_vision/opencl/program>\"")
+endif()

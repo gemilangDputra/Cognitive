@@ -26,14 +26,14 @@
  */
 
 namespace cognitive {
-    template<backend::selector B = backend::automatic, typename T> requires properties::can_float_math<T>
-    tensor<T> cholesky(const tensor<T>& a) { return detail::cholesky_impl<B>(a, "cholesky()"); }
+    template<backend::selector B = backend::automatic, typename T, device::kind D> requires properties::can_float_math<T>
+    tensor<T, D> cholesky(const tensor<T, D>& a) { return detail::cholesky_impl<B>(a, "cholesky()"); }
 
-    template<backend::selector B = backend::automatic, typename T> requires properties::can_float_math<T>
-    qr_result<T> qr(const tensor<T>& a) { return detail::qr_impl<B>(a, "qr()"); }
+    template<backend::selector B = backend::automatic, typename T, device::kind D> requires properties::can_float_math<T>
+    qr_result<T, D> qr(const tensor<T, D>& a) { return detail::qr_impl<B>(a, "qr()"); }
 
-    template<backend::selector B = backend::automatic, typename T> requires properties::can_float_math<T>
-    lu_result<T> lu(const tensor<T>& a) { return detail::lu_impl<B>(a, "lu()"); }
+    template<backend::selector B = backend::automatic, typename T, device::kind D> requires properties::can_float_math<T>
+    lu_result<T, D> lu(const tensor<T, D>& a) { return detail::lu_impl<B>(a, "lu()"); }
 
     template<typename T> tensor<T> tensor<T>::cholesky() const requires properties::can_float_math<T> { return cognitive::cholesky(*this); }
     template<typename T> qr_result<T> tensor<T>::qr() const requires properties::can_float_math<T> { return cognitive::qr(*this); }

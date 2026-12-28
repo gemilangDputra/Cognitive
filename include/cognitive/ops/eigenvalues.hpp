@@ -25,25 +25,26 @@
  *     schur(a)     a.schur()      -> schur_result{t, z}            a = z t z^T, t quasi-upper-triangular
  *
  * Eigenvectors are the columns of `vectors`, with unit length. Backends as for `solve`. Only `eigvalsh` is
- * differentiable. `eig` / `eigvals` need `float`, `double` or `long double`, because `std::complex<T>` is
+ * differentiable. On OpenCL tensors `eig` / `eigvals` return host tensors (OpenCL C has no complex type).
+ * `eig` / `eigvals` need `float`, `double` or `long double`, because `std::complex<T>` is
  * only defined for those; the others take any fractional type on the native backend.
  */
 
 namespace cognitive {
-    template<backend::selector B = backend::automatic, std::floating_point T>
-    eig_result<T> eig(const tensor<T>& a) { return detail::eig_impl<B>(a, "eig()"); }
+    template<backend::selector B = backend::automatic, std::floating_point T, device::kind D>
+    eig_result<T> eig(const tensor<T, D>& a) { return detail::eig_impl<B>(a, "eig()"); }
 
-    template<backend::selector B = backend::automatic, std::floating_point T>
-    tensor<std::complex<T>> eigvals(const tensor<T>& a) { return detail::eig_impl<B>(a, "eigvals()").values; }
+    template<backend::selector B = backend::automatic, std::floating_point T, device::kind D>
+    tensor<std::complex<T>> eigvals(const tensor<T, D>& a) { return detail::eig_impl<B>(a, "eigvals()").values; }
 
-    template<backend::selector B = backend::automatic, typename T> requires properties::can_float_math<T>
-    eigh_result<T> eigh(const tensor<T>& a) { return detail::eigh_impl<B>(a, "eigh()"); }
+    template<backend::selector B = backend::automatic, typename T, device::kind D> requires properties::can_float_math<T>
+    eigh_result<T, D> eigh(const tensor<T, D>& a) { return detail::eigh_impl<B>(a, "eigh()"); }
 
-    template<backend::selector B = backend::automatic, typename T> requires properties::can_float_math<T>
-    tensor<T> eigvalsh(const tensor<T>& a) { return detail::eigvalsh_impl<B>(a, "eigvalsh()"); }
+    template<backend::selector B = backend::automatic, typename T, device::kind D> requires properties::can_float_math<T>
+    tensor<T, D> eigvalsh(const tensor<T, D>& a) { return detail::eigvalsh_impl<B>(a, "eigvalsh()"); }
 
-    template<backend::selector B = backend::automatic, typename T> requires properties::can_float_math<T>
-    schur_result<T> schur(const tensor<T>& a) { return detail::schur_impl<B>(a, "schur()"); }
+    template<backend::selector B = backend::automatic, typename T, device::kind D> requires properties::can_float_math<T>
+    schur_result<T, D> schur(const tensor<T, D>& a) { return detail::schur_impl<B>(a, "schur()"); }
 
     template<typename T> eig_result<T> tensor<T>::eig() const requires std::floating_point<T> { return cognitive::eig(*this); }
     template<typename T> tensor<std::complex<T>> tensor<T>::eigvals() const requires std::floating_point<T> { return cognitive::eigvals(*this); }

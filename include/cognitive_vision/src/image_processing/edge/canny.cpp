@@ -8,6 +8,33 @@
 #include <cognitive_vision/image_processing/color/color_space.hpp>
 #include <cognitive_vision/image_processing/edge/canny.hpp>
 #include <cognitive_vision/image_processing/edge/derivative.hpp>
+#include "image_processing/edge/hysteresis.hpp"
+
+namespace cognitive::vision::detail {
+    void canny_hysteresis(std::vector<std::uint8_t>& state, std::size_t h, std::size_t w) {
+        // Hysteresis: weak candidates connected (8 neighbours) to a strong edge become edges.
+        std::vector<std::size_t> stack;
+        for (std::size_t i = 0; i < state.size(); ++i) {
+            if (state[i] == 2) stack.push_back(i);
+        }
+        while (!stack.empty()) {
+            const std::size_t i = stack.back();
+            stack.pop_back();
+            const std::size_t y = i / w, x = i % w;
+            for (std::ptrdiff_t oy = -1; oy <= 1; ++oy) {
+                for (std::ptrdiff_t ox = -1; ox <= 1; ++ox) {
+                    const std::ptrdiff_t ny = static_cast<std::ptrdiff_t>(y) + oy, nx = static_cast<std::ptrdiff_t>(x) + ox;
+                    if (ny < 0 || nx < 0 || ny >= static_cast<std::ptrdiff_t>(h) || nx >= static_cast<std::ptrdiff_t>(w)) continue;
+                    const std::size_t j = static_cast<std::size_t>(ny) * w + static_cast<std::size_t>(nx);
+                    if (state[j] == 1) {
+                        state[j] = 2;
+                        stack.push_back(j);
+                    }
+                }
+            }
+        }
+    }
+}
 
 namespace cognitive::vision::edge {
     image canny(const image& img, double low_threshold, double high_threshold, bool l2_gradient) {
@@ -60,27 +87,7 @@ namespace cognitive::vision::edge {
             }
         }
 
-        // Hysteresis: weak candidates connected (8 neighbours) to a strong edge become edges.
-        std::vector<std::size_t> stack;
-        for (std::size_t i = 0; i < state.size(); ++i) {
-            if (state[i] == 2) stack.push_back(i);
-        }
-        while (!stack.empty()) {
-            const std::size_t i = stack.back();
-            stack.pop_back();
-            const std::size_t y = i / w, x = i % w;
-            for (std::ptrdiff_t oy = -1; oy <= 1; ++oy) {
-                for (std::ptrdiff_t ox = -1; ox <= 1; ++ox) {
-                    const std::ptrdiff_t ny = static_cast<std::ptrdiff_t>(y) + oy, nx = static_cast<std::ptrdiff_t>(x) + ox;
-                    if (ny < 0 || nx < 0 || ny >= static_cast<std::ptrdiff_t>(h) || nx >= static_cast<std::ptrdiff_t>(w)) continue;
-                    const std::size_t j = static_cast<std::size_t>(ny) * w + static_cast<std::size_t>(nx);
-                    if (state[j] == 1) {
-                        state[j] = 2;
-                        stack.push_back(j);
-                    }
-                }
-            }
-        }
+        detail::canny_hysteresis(state, h, w);
         for (std::size_t i = 0; i < state.size(); ++i) dst[i] = state[i] == 2 ? 255.0f : 0.0f;
         return out;
     }

@@ -51,15 +51,15 @@ namespace cognitive::detail {
         return out;
     }
 
-    template<backend::selector B, typename T>
-    tensor<T> eigvalsh_impl(const tensor<T>& a, std::string_view where) {
-        eigh_result<T> out = eigh_impl<B>(a, where);
+    template<backend::selector B, typename T, device::kind D>
+    tensor<T, D> eigvalsh_impl(const tensor<T, D>& a, std::string_view where) {
+        eigh_result<T, D> out = eigh_impl<B>(a, where);
         if constexpr (autograd::differentiable<T>) {
             if (autograd::needs_graph(a)) {
-                autograd::record(out.values, "Eigvalsh", std::array{&a}, [v = out.vectors](const tensor<T>& g) {
+                autograd::record(out.values, "Eigvalsh", std::array{&a}, [v = out.vectors](const tensor<T, D>& g) {
                     // ga = v diag(g) v^T
-                    const tensor<T> scaled = v * g.unsqueeze(static_cast<std::ptrdiff_t>(g.ndim()) - 1);
-                    autograd::grad_list<T> r;
+                    const tensor<T, D> scaled = v * g.unsqueeze(static_cast<std::ptrdiff_t>(g.ndim()) - 1);
+                    autograd::grad_list<T, D> r;
                     r.emplace_back(scaled.matmul(transpose_last(v)));
                     return r;
                 });

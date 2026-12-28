@@ -19,15 +19,14 @@ namespace cognitive {
     template<typename T, device::kind D = device::kind::cpu>
     class tensor;
 
-    /// The result of `svd`: `a = u * diag(s) * vh` (ops/linalg.hpp).
-    template<typename T>
-    struct svd_result;
-    template<typename T> struct qr_result;
-    template<typename T> struct lu_result;
-    template<typename T> struct eigh_result;
-    template<typename T> struct eig_result;
-    template<typename T> struct schur_result;
-    template<typename T> struct lstsq_result;
+    /// The results of the decompositions (ops/linalg_results.hpp), on the device of their input.
+    template<typename T, device::kind D = device::kind::cpu> struct svd_result;
+    template<typename T, device::kind D = device::kind::cpu> struct qr_result;
+    template<typename T, device::kind D = device::kind::cpu> struct lu_result;
+    template<typename T, device::kind D = device::kind::cpu> struct eigh_result;
+    template<typename T> struct eig_result;       // always on the host (std::complex)
+    template<typename T, device::kind D = device::kind::cpu> struct schur_result;
+    template<typename T, device::kind D = device::kind::cpu> struct lstsq_result;
 
     namespace autograd {
         template<typename T, device::kind D = device::kind::cpu>

@@ -31,13 +31,13 @@
  */
 
 namespace cognitive {
-    template<backend::selector B = backend::automatic, typename T> requires properties::can_float_math<T>
-    lstsq_result<T> lstsq(const tensor<T>& a, const tensor<T>& b) {
+    template<backend::selector B = backend::automatic, typename T, device::kind D> requires properties::can_float_math<T>
+    lstsq_result<T, D> lstsq(const tensor<T, D>& a, const tensor<T, D>& b) {
         return detail::lstsq_impl<B>(a, b, std::optional<T>{}, "lstsq()");
     }
 
-    template<backend::selector B = backend::automatic, typename T> requires properties::can_float_math<T>
-    lstsq_result<T> lstsq(const tensor<T>& a, const tensor<T>& b, std::type_identity_t<T> rcond) {
+    template<backend::selector B = backend::automatic, typename T, device::kind D> requires properties::can_float_math<T>
+    lstsq_result<T, D> lstsq(const tensor<T, D>& a, const tensor<T, D>& b, std::type_identity_t<T> rcond) {
         return detail::lstsq_impl<B>(a, b, std::optional<T>{rcond}, "lstsq()");
     }
 

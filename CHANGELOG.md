@@ -1,5 +1,35 @@
 # Changelog
 
+## [1.3.0] - 2026-12-27
+
+### Added
+
+- OpenCL tensor: linear algebra with `float` and `double`, as members and as `cognitive::` functions: `solve`, `inv`, `det`, `trace`, `rank`, `cond`, `cholesky`, `qr`, `lu`, `svd`, `eigh`, `eigvalsh`, `lstsq` (`cognitive/tensor/opencl_linalg.hpp`, included by `tensor_opencl.hpp`). Shapes, batches, errors and gradients are those of the CPU tensor.
+- OpenCL tensor: `eig`, `eigvals` and `schur` (`float`, `double`). Hybrid: Hessenberg reduction on the device, QR iteration on the host.
+- OpenCL kernels `linalg.cl`: LU with partial pivoting, back substitution, Cholesky, Householder QR, and parallel Jacobi iterations (one-sided for `svd`, two-sided for `eigh`).
+- Vision: `vision::cl_image` and OpenCL versions of colour and intensity operations, linear, median and bilateral filters, Sobel / Scharr / Laplacian, morphology, threshold, resize, scale and warps (`cognitive_vision/opencl/`, kernels in `opencl/program/vision.cl`).
+- Vision: `cl_image` versions of `pad`, `crop`, `flip_*`, `rotate`, `rotate90`, `translate`, `in_range`, `segment_hsv`, `apply_mask`, `gradient_direction`, `canny`, Harris / Shi-Tomasi, the Hough transforms and `kmeans_segment`.
+- Vision: member functions on `cl_image` matching `vision::image`, with `clone()` and the in-place forms.
+- Vision: `vision::cl_image_batch`, `vision::cl_frame_uploader`, `upload_frame` and `download_frame` (`cognitive_vision/opencl/batch.hpp`).
+- Vision: benchmark `cognitive_vision_benchmark_opencl` and `examples_vision/benchmark_opencl.sh`.
+- Tests `opencl_linalg` (OpenCL results and gradients against the CPU ones, `eig` / `schur` included) and `vision_opencl`, including large pictures (`COGNITIVE_VISION_TEST_SIZE=WxH`).
+
+### Changed
+
+- The result structs `svd_result`, `qr_result`, `lu_result`, `eigh_result`, `lstsq_result` and `schur_result` have a second template argument, the device (default `cpu`). Code that forward-declared them must change.
+- The linear algebra functions deduce the device of their arguments. Code that passed all their template arguments explicitly, or took their address, may need to change.
+- The shape rules and gradients of the linear algebra operations are written once for both devices.
+- Vision OpenCL: `median_blur` accepts any odd `ksize` (the limit of 15 is gone); large filters use local-memory tiles on non-CPU devices; `otsu_threshold` counts its histogram on the device.
+
+### Fixed
+
+- Vision: an installed or moved package finds `vision.cl` under its own prefix (also with `cmake --install --prefix`); the path was fixed at configure time.
+
+### Not on OpenCL
+
+- `eig` and `eigvals` return host tensors, as OpenCL C has no complex type.
+- A backend (`solve<backend::lapack>`) is accepted and ignored, as for `matmul`.
+
 ## [1.2.0] - 2026-12-27
 
 ### Added

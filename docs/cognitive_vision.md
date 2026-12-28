@@ -240,6 +240,70 @@ ranges are checked too (E0913), and `in_range` / `segment_hsv` report channel mi
 `ksize` and `iterations`. They work on masks and on grayscale images. Erosion and dilation are minima and
 maxima of shifted views of the padded image.
 
+## OpenCL
+
+Configure with `-DCOGNITIVE_USE_VISION=ON -DCOGNITIVE_USE_OPENCL=ON`.
+
+```cpp
+namespace v = cognitive::vision;
+v::cl_image gpu(img);                                        // upload
+auto edges = gpu.gaussian_blur(5, 1.2).canny(60, 180);       // or v::edge::canny(..., 60, 180)
+v::image out = edges.download();
+```
+
+`cl_image` has the names, parameters, borders and error messages of `vision::image`, both as free functions in the same namespaces and as members, including the `_inplace` forms. An in-place operation writes into the existing buffer when the shape does not change.
+
+| Group | Operations |
+|---|---|
+| Colour, intensity | `to_grayscale`, `gray_to_rgb`, `rgb_to_hsv`, `hsv_to_rgb`, `invert`, `adjust_brightness_contrast`, `clamp_pixels` |
+| Geometry | `pad`, `crop`, `flip_horizontal`, `flip_vertical`, `rotate`, `rotate90`, `translate`, `resize`, `scale`, `warp_affine`, `warp_perspective` |
+| Filters | `filter_2d`, `filter_separable`, `box_blur`, `gaussian_blur`, `median_blur`, `bilateral_filter` |
+| Edges | Sobel, Scharr, Laplacian, Laplacian of Gaussian, `gradient_magnitude`, `gradient_direction`, `canny` |
+| Features | `harris_response`, `shi_tomasi_response`, `harris_corners`, `shi_tomasi_corners`, `hough_lines`, `hough_segments`, `hough_circles` |
+| Segmentation | `threshold`, `otsu_threshold`, `in_range`, `segment_hsv`, `apply_mask`, `kmeans_segment` (returns `cl_kmeans_result`; `labels` and `centers` are host tensors) |
+| Morphology | `erode`, `dilate`, `morphology_open`, `morphology_close` |
+
+### What still runs on the host
+
+Steps whose result depends on the order of the pixels use the same code as the CPU functions: Canny hysteresis, corner picking, Hough peak and segment extraction, k-means seeding and centre updates, and the Otsu threshold from the histogram (the histogram is counted on the device). These functions therefore read data back.
+
+### Devices without `cl_khr_fp64`
+
+`hough_*` and `kmeans_segment` run the CPU function. `resize`, `scale`, `rotate`, `translate` and the warps compute coordinates in `float`, so some samples differ from the CPU result. `COGNITIVE_VISION_OPENCL_NO_FP64=1` forces these paths, for testing.
+
+### Batches and video frames
+
+`opencl/batch.hpp`:
+
+```cpp
+v::cl_image_batch batch(pictures);                  // same size and channel count; one transfer
+auto gray = batch.to_grayscale();                   // one kernel run for all pictures
+auto soft = gray.map([](const v::cl_image& p) { return p.gaussian_blur(5, 1.2); });
+std::vector<v::image> out = soft.download();        // one transfer
+
+v::cl_frame_uploader uploader;                      // not thread safe
+v::cl_image gpu = uploader.upload(frame);           // bytes go to the device and become floats there
+v::video::video_frame back = v::download_frame(gpu);
+```
+
+Decoding and the conversion to RGB stay on the CPU. Only per-sample operations are batched kernels; neighbourhood and geometry operations go through `map`, one picture at a time.
+
+### Speed
+
+A device is not faster for every operation. Transfers cost as much as several cheap operations, so keep a chain of operations on the device. Measure on your hardware:
+
+```bash
+examples_vision/benchmark_opencl.sh --size 1920x1080 --size 3840x2160 [--repeat 5] [--filter median] [--csv]
+```
+
+`median_blur` uses a sorting kernel up to `ksize` 9 and a selection kernel above that. Large filters use local-memory tiles on devices that are not CPUs; `COGNITIVE_VISION_OPENCL_TILED=1` or `0` forces the choice.
+
+### Kernel file
+
+`vision.cl` is read at run time. It is taken from `COGNITIVE_VISION_OPENCL_KERNEL_DIR` if set, else from where CMake found the library (the source tree, or `<prefix>/include/cognitive_vision/opencl/program` of the installed package), else from the source tree the library was built from. A program built without the CMake package and run elsewhere needs the variable.
+
+There is no autograd; see the [design proposal](cognitive_vision/opencl-autograd-design.md).
+
 ## Tensors: HWC, CHW and normalisation
 
 | Call | Result |

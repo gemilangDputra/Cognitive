@@ -39,16 +39,24 @@ namespace cognitive::vision::geometry {
             return map;
         }
     }
+}
 
+namespace cognitive::vision::detail {
+    inverse_map warp_map(const tensor<double>& matrix, bool perspective, std::string_view where) {
+        return geometry::invert_transform(geometry::as_3x3(matrix, perspective, where), perspective);
+    }
+}
+
+namespace cognitive::vision::geometry {
     image warp_affine(const image& img, const tensor<double>& matrix, std::size_t out_height, std::size_t out_width,
                       interpolation method, border_mode border, float border_value) {
-        const inverse_map map = invert_transform(as_3x3(matrix, false, "warp_affine()"), false);
+        const inverse_map map = detail::warp_map(matrix, false, "warp_affine()");
         return detail::remap(img, map, out_height, out_width, method, border, border_value);
     }
 
     image warp_perspective(const image& img, const tensor<double>& matrix, std::size_t out_height,
                            std::size_t out_width, interpolation method, border_mode border, float border_value) {
-        const inverse_map map = invert_transform(as_3x3(matrix, true, "warp_perspective()"), true);
+        const inverse_map map = detail::warp_map(matrix, true, "warp_perspective()");
         return detail::remap(img, map, out_height, out_width, method, border, border_value);
     }
 }

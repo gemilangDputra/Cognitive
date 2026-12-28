@@ -15,11 +15,17 @@ set(COGNITIVE_VISION_TESTS
     vision_methods
     vision_video
 )
+if(COGNITIVE_USE_OPENCL)
+    list(APPEND COGNITIVE_VISION_TESTS vision_opencl)
+endif()
 
 foreach(name IN LISTS COGNITIVE_VISION_TESTS)
     cognitive_add_test(${name} LINK cognitive::vision cognitive_dev_flags)
     target_include_directories(test_${name} PRIVATE "${PROJECT_SOURCE_DIR}/tests")
 endforeach()
+if(COGNITIVE_USE_OPENCL)
+    set_tests_properties(vision_opencl PROPERTIES SKIP_RETURN_CODE 77)
+endif()
 
 # Every vision header compiles on its own and twice in a row.
 cognitive_add_header_check(cognitive_vision_header_check

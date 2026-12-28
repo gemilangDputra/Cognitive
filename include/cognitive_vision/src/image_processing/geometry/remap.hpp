@@ -3,6 +3,7 @@
 // Private to the geometry sources: the one routine every warp, resize and translate goes through.
 
 #include <cstddef>
+#include <string_view>
 
 #include <cognitive_vision/image/border.hpp>
 #include <cognitive_vision/image/image.hpp>
@@ -16,6 +17,16 @@ namespace cognitive::vision::detail {
         bool perspective;
     };
 
+
+    /// What `rotate` does, for both devices: the source -> destination matrix and the size of the result.
+    struct rotation_plan {
+        tensor<double> matrix;
+        std::size_t height, width;
+    };
+    rotation_plan plan_rotation(std::size_t height, std::size_t width, double degrees, bool expand);
+
+    /// The inverse map of a 2x3 affine (or 3x3 perspective) source -> destination matrix, checked.
+    inverse_map warp_map(const tensor<double>& matrix, bool perspective, std::string_view where);
 
     /// Resamples `src` into an `out_h` x `out_w` image with the inverse map (destination -> source).
     image remap(const image& src, const inverse_map& map, std::size_t out_h, std::size_t out_w,

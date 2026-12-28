@@ -17,9 +17,9 @@
  */
 
 namespace cognitive::detail {
+    /// `l` with `a = l l^T` on the CPU (no graph).
     template<backend::selector B, typename T>
-    tensor<T> cholesky_impl(const tensor<T>& a, std::string_view where) {
-        const matrix_batch am = square_batch_of(a.shape(), where);
+    tensor<T> cholesky_core(const tensor<T>& a, const matrix_batch& am, std::string_view where) {
         const std::size_t n = am.rows;
         tensor<T> out = tensor<T>::zeros(a.shape());
         if (n > 0 && am.count > 0) {
@@ -39,21 +39,22 @@ namespace cognitive::detail {
             }
             if (status.code != 0) log::raise<log::code::linalg_not_positive_definite>(where, status.matrix);
         }
+        return out;
+    }
+
+    template<backend::selector B, typename T, device::kind D>
+    tensor<T, D> cholesky_impl(const tensor<T, D>& a, std::string_view where) {
+        const matrix_batch am = square_batch_of(a.shape(), where);
+        tensor<T, D> out = cholesky_core<B>(a, am, where);
         if constexpr (autograd::differentiable<T>) {
             if (autograd::needs_graph(a)) {
-                autograd::record(out, "Cholesky", std::array{&a}, {&out}, [l = out.detach()](const tensor<T>& g) {
+                autograd::record(out, "Cholesky", std::array{&a}, {&out}, [l = out.detach()](const tensor<T, D>& g) {
                     // P = lower(l^T g) with a halved diagonal;  ga = sym(l^-T P l^-1)
-                    const tensor<T> lt = transpose_last(l);
-                    tensor<T> p = lt.matmul(g).copy();
-                    const std::size_t size = l.shape().back();
-                    {
-                        auto write = p.request_write();
-                        T* data = write.data() + p.offset();
-                        lower_half_diagonal(data, p.size(), size);
-                    }
-                    const tensor<T> x = solve_core<backend::automatic>(lt, p, "backward()");           // l^-T P
-                    const tensor<T> y = solve_core<backend::automatic>(lt, transpose_last(x), "backward()");
-                    autograd::grad_list<T> r;
+                    const tensor<T, D> lt = transpose_last(l);
+                    const tensor<T, D> p = halved_lower(lt.matmul(g));
+                    const tensor<T, D> x = solve_core<backend::automatic>(lt, p, "backward()");        // l^-T P
+                    const tensor<T, D> y = solve_core<backend::automatic>(lt, transpose_last(x), "backward()");
+                    autograd::grad_list<T, D> r;
                     r.emplace_back((y + transpose_last(y)) * (T{1} / (T{1} + T{1})));
                     return r;
                 });

@@ -29,19 +29,19 @@
  */
 
 namespace cognitive {
-    template<typename T> requires properties::can_add<T>
-    tensor<T> trace(const tensor<T>& a) { return detail::trace_impl(a, "trace()"); }
+    template<typename T, device::kind D> requires properties::can_add<T>
+    tensor<T, D> trace(const tensor<T, D>& a) { return detail::trace_impl(a, "trace()"); }
 
-    template<backend::selector B = backend::automatic, typename T> requires properties::can_float_math<T>
-    tensor<std::int64_t> rank(const tensor<T>& a) { return detail::rank_impl<B>(a, std::optional<T>{}, "rank()"); }
+    template<backend::selector B = backend::automatic, typename T, device::kind D> requires properties::can_float_math<T>
+    tensor<std::int64_t, D> rank(const tensor<T, D>& a) { return detail::rank_impl<B>(a, std::optional<T>{}, "rank()"); }
 
-    template<backend::selector B = backend::automatic, typename T> requires properties::can_float_math<T>
-    tensor<std::int64_t> rank(const tensor<T>& a, std::type_identity_t<T> tolerance) {
+    template<backend::selector B = backend::automatic, typename T, device::kind D> requires properties::can_float_math<T>
+    tensor<std::int64_t, D> rank(const tensor<T, D>& a, std::type_identity_t<T> tolerance) {
         return detail::rank_impl<B>(a, std::optional<T>{tolerance}, "rank()");
     }
 
-    template<backend::selector B = backend::automatic, typename T> requires properties::can_float_math<T>
-    tensor<T> cond(const tensor<T>& a) { return detail::cond_impl<B>(a, "cond()"); }
+    template<backend::selector B = backend::automatic, typename T, device::kind D> requires properties::can_float_math<T>
+    tensor<T, D> cond(const tensor<T, D>& a) { return detail::cond_impl<B>(a, "cond()"); }
 
     template<typename T> tensor<T> tensor<T>::trace() const requires properties::can_add<T> { return cognitive::trace(*this); }
     template<typename T> tensor<std::int64_t> tensor<T>::rank() const requires properties::can_float_math<T> { return cognitive::rank(*this); }

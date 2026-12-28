@@ -5,6 +5,7 @@
 #include "detail/checks.hpp"
 #include "detail/pixels.hpp"
 #include <cognitive_vision/image_processing/segmentation/threshold.hpp>
+#include "image_processing/segmentation/otsu.hpp"
 
 namespace cognitive::vision::segmentation {
     namespace {
@@ -51,7 +52,13 @@ namespace cognitive::vision::segmentation {
                 histogram[static_cast<std::size_t>(std::lrint(v))] += 1.0;
             }
         }
-        const double total = static_cast<double>(gray.size());
+        return detail::otsu_from_histogram(histogram, gray.size());
+    }
+}
+
+namespace cognitive::vision::detail {
+    double otsu_from_histogram(const std::array<double, 256>& histogram, std::size_t samples) {
+        const double total = static_cast<double>(samples);
         double sum_all = 0.0;
         for (std::size_t i = 0; i < 256; ++i) sum_all += static_cast<double>(i) * histogram[i];
 

@@ -51,6 +51,9 @@
  * `inv` and `det`; `svd` returns tensors without a graph. The backward pass of `det` needs `a` to be
  * invertible.
  *
+ * OpenCL tensors (`float`, `double`) have the same operations, computed on the device
+ * (tensor/opencl_linalg.hpp); a backend is accepted and ignored there.
+ *
  * Value safety, the same for every backend: NaN or Inf in an input is an error (`linalg_non_finite`); a finite
  * input that gives a NaN or Inf result is an error (`linalg_result_not_finite`); a determinant that overflows
  * the element type, or that underflows to zero or a subnormal while no pivot is zero, is an error
@@ -59,17 +62,17 @@
 
 
 namespace cognitive {
-    template<backend::selector B = backend::automatic, typename T> requires properties::can_float_math<T>
-    tensor<T> solve(const tensor<T>& a, const tensor<T>& b) { return detail::solve_impl<B>(a, b, "solve()"); }
+    template<backend::selector B = backend::automatic, typename T, device::kind D> requires properties::can_float_math<T>
+    tensor<T, D> solve(const tensor<T, D>& a, const tensor<T, D>& b) { return detail::solve_impl<B>(a, b, "solve()"); }
 
-    template<backend::selector B = backend::automatic, typename T> requires properties::can_float_math<T>
-    tensor<T> inv(const tensor<T>& a) { return detail::inv_impl<B>(a, "inv()"); }
+    template<backend::selector B = backend::automatic, typename T, device::kind D> requires properties::can_float_math<T>
+    tensor<T, D> inv(const tensor<T, D>& a) { return detail::inv_impl<B>(a, "inv()"); }
 
-    template<backend::selector B = backend::automatic, typename T> requires properties::can_float_math<T>
-    tensor<T> det(const tensor<T>& a) { return detail::det_impl<B>(a, "det()"); }
+    template<backend::selector B = backend::automatic, typename T, device::kind D> requires properties::can_float_math<T>
+    tensor<T, D> det(const tensor<T, D>& a) { return detail::det_impl<B>(a, "det()"); }
 
-    template<backend::selector B = backend::automatic, typename T> requires properties::can_float_math<T>
-    svd_result<T> svd(const tensor<T>& a) { return detail::svd_impl<B>(a, "svd()"); }
+    template<backend::selector B = backend::automatic, typename T, device::kind D> requires properties::can_float_math<T>
+    svd_result<T, D> svd(const tensor<T, D>& a) { return detail::svd_impl<B>(a, "svd()"); }
 
     template<typename T> tensor<T> tensor<T>::solve(const tensor& b) const requires properties::can_float_math<T> { return cognitive::solve(*this, b); }
     template<typename T> tensor<T> tensor<T>::inv() const requires properties::can_float_math<T> { return cognitive::inv(*this); }

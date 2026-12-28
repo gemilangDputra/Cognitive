@@ -10,6 +10,37 @@
 #include <cognitive/ops/reduce.hpp>
 #include "detail/pixels.hpp"
 #include <cognitive_vision/image_processing/segmentation/kmeans.hpp>
+#include "image_processing/segmentation/kmeans_steps.hpp"
+
+namespace cognitive::vision::detail {
+    std::size_t draw_center(const float* d, std::size_t n, std::mt19937& rng) {
+        double total = 0.0;
+        for (std::size_t i = 0; i < n; ++i) total += d[i];
+        if (total <= 0.0) return std::uniform_int_distribution<std::size_t>(0, n - 1)(rng);
+        double target = std::uniform_real_distribution<double>(0.0, total)(rng);
+        for (std::size_t i = 0; i < n; ++i) {
+            target -= d[i];
+            if (target <= 0.0) return i;
+        }
+        return n - 1;
+    }
+
+    void update_centers(const float* p, const std::vector<std::int64_t>& labels, std::size_t k, std::size_t c,
+                        std::vector<float>& centers) {
+        std::vector<double> sums(k * c, 0.0);
+        std::vector<std::size_t> counts(k, 0);
+        for (std::size_t i = 0; i < labels.size(); ++i) {
+            const auto slot = static_cast<std::size_t>(labels[i]);
+            ++counts[slot];
+            for (std::size_t j = 0; j < c; ++j) sums[slot * c + j] += p[i * c + j];
+        }
+        for (std::size_t slot = 0; slot < k; ++slot) {
+            if (counts[slot] == 0) continue;
+            for (std::size_t j = 0; j < c; ++j)
+                centers[slot * c + j] = static_cast<float>(sums[slot * c + j] / static_cast<double>(counts[slot]));
+        }
+    }
+}
 
 namespace cognitive::vision::segmentation {
     // ---- k-means ----------------------------------------------------------------------
@@ -49,19 +80,7 @@ namespace cognitive::vision::segmentation {
             std::size_t chosen = 0;
             {
                 const auto access = nearest.request_read();
-                const float* d = access.data() + nearest.offset();
-                double total = 0.0;
-                for (std::size_t i = 0; i < n; ++i) total += d[i];
-                if (total <= 0.0) {
-                    chosen = std::uniform_int_distribution<std::size_t>(0, n - 1)(rng);
-                } else {
-                    double target = std::uniform_real_distribution<double>(0.0, total)(rng);
-                    chosen = n - 1;
-                    for (std::size_t i = 0; i < n; ++i) {
-                        target -= d[i];
-                        if (target <= 0.0) { chosen = i; break; }
-                    }
-                }
+                chosen = detail::draw_center(access.data() + nearest.offset(), n, rng);
             }
             put_center(slot, chosen);
             nearest = nearest.minimum(squared_distance(pixels, center_tensor(slot)));
@@ -93,20 +112,8 @@ namespace cognitive::vision::segmentation {
         bool converged = false;
         for (std::size_t it = 0; it < iterations; ++it) {
             if (!assign()) { converged = true; break; }
-            std::vector<double> sums(k * c, 0.0);
-            std::vector<std::size_t> counts(k, 0);
             const auto access = pixels.request_read();
-            const float* p = access.data() + pixels.offset();
-            for (std::size_t i = 0; i < n; ++i) {
-                const auto slot = static_cast<std::size_t>(labels[i]);
-                ++counts[slot];
-                for (std::size_t j = 0; j < c; ++j) sums[slot * c + j] += p[i * c + j];
-            }
-            for (std::size_t slot = 0; slot < k; ++slot) {
-                if (counts[slot] == 0) continue;   // an empty cluster keeps its centre
-                for (std::size_t j = 0; j < c; ++j)
-                    centers[slot * c + j] = static_cast<float>(sums[slot * c + j] / static_cast<double>(counts[slot]));
-            }
+            detail::update_centers(access.data() + pixels.offset(), labels, k, c, centers);
         }
         if (!converged) assign();   // labels must match the final centres
 

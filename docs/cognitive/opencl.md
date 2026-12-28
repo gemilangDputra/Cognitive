@@ -22,6 +22,10 @@ m.astype<float>() * x;                   // use a mask as numbers
 m.astype<std::int64_t>().sum();          // count (a uint8 sum wraps at 255)
 ```
 
+## Linear algebra
+
+The linear algebra of the CPU tensor works with `float` and `double`. `eig`, `eigvals` and `schur` are hybrid: the Hessenberg reduction runs on the device, the QR iteration on the host, so the speed-up is limited. `schur` returns OpenCL tensors; `eig` and `eigvals` return host tensors (OpenCL C has no complex type).
+
 ## Device layer
 
 ```cpp

@@ -24,6 +24,8 @@
  *  - At most 8 dimensions.
  *  - `astype<U>()` converts between all element types.
  *  - Comparisons, argmax, norms, `cat` / `stack` and `diag` are in tensor/opencl_ops.hpp.
+ *  - Linear algebra (`solve`, `inv`, `det`, `qr`, `lu`, `cholesky`, `svd`, `eigh`, ...) is in
+ *    tensor/opencl_linalg.hpp.
  *
  * Operators are members (friends) here; the free functions of ops/opencl.hpp come with this header.
  */
@@ -45,6 +47,7 @@
 
 #include <algorithm>
 #include <array>
+#include <complex>
 #include <cmath>
 #include <cstdlib>
 #include <limits>
@@ -873,6 +876,28 @@ namespace cognitive {
             return matmul(other);
         }
 
+        // ---- linear algebra (tensor/opencl_linalg.hpp) ---------------------
+        /// The functions of the CPU tensor on the last two dimensions; float and double.
+        tensor solve(const tensor& b) const requires std::is_floating_point_v<T>;
+        tensor inv() const requires std::is_floating_point_v<T>;
+        tensor det() const requires std::is_floating_point_v<T>;
+        tensor trace() const;
+        index_type rank() const requires std::is_floating_point_v<T>;
+        index_type rank(const T& tolerance) const requires std::is_floating_point_v<T>;
+        tensor cond() const requires std::is_floating_point_v<T>;
+        tensor cholesky() const requires std::is_floating_point_v<T>;
+        cognitive::qr_result<T, cognitive::device::kind::opencl> qr() const requires std::is_floating_point_v<T>;
+        cognitive::lu_result<T, cognitive::device::kind::opencl> lu() const requires std::is_floating_point_v<T>;
+        cognitive::svd_result<T, cognitive::device::kind::opencl> svd() const requires std::is_floating_point_v<T>;
+        cognitive::eigh_result<T, cognitive::device::kind::opencl> eigh() const requires std::is_floating_point_v<T>;
+        tensor eigvalsh() const requires std::is_floating_point_v<T>;
+        /// Complex results have no OpenCL type: `values` / `vectors` are host tensors.
+        cognitive::eig_result<T> eig() const requires std::is_floating_point_v<T>;
+        cognitive::tensor<std::complex<T>> eigvals() const requires std::is_floating_point_v<T>;
+        cognitive::schur_result<T, cognitive::device::kind::opencl> schur() const requires std::is_floating_point_v<T>;
+        cognitive::lstsq_result<T, cognitive::device::kind::opencl> lstsq(const tensor& b) const
+            requires std::is_floating_point_v<T>;
+
     private:
         friend struct cognitive::autograd::access;
         template<typename, cognitive::device::kind> friend class tensor;   // results of another element type
@@ -1276,4 +1301,6 @@ namespace cognitive {
 #include <cognitive/autograd/opencl.hpp>
 // Free functions, so that this one include gives the whole OpenCL tensor.
 #include <cognitive/ops/opencl.hpp>
+// solve, qr, lu, svd, ...
+#include <cognitive/tensor/opencl_linalg.hpp>
 #endif

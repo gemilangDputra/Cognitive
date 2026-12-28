@@ -10,34 +10,18 @@
 #include <cognitive_vision/image_processing/edge/derivative.hpp>
 #include <cognitive_vision/image_processing/feature/harris.hpp>
 #include <cognitive_vision/image_processing/filter/blur.hpp>
+#include "image_processing/feature/corner_pick.hpp"
 
-namespace cognitive::vision::feature {
-    namespace {
-        struct structure {
-            tensor<float> a, b, c;   // averaged gx*gx, gy*gy, gx*gy
-        };
+namespace cognitive::vision::detail {
+    using feature::corner;
+    using feature::corner_params;
 
-        /// The structure tensor of the picture. The gradients are scaled so that a full black / white edge
-        /// is about 1: the absolute size of the responses then does not depend on the 0..255 scale.
-        structure structure_tensor(const image& img, std::size_t block_size, border_mode border, const char* where) {
-            detail::require_odd(block_size, where);
-            const image gray = color::to_grayscale(img);
-            constexpr float unit = 1.0f / 1020.0f;   // the Sobel derivative of a black / white step
-            const tensor<float> gx = edge::sobel_x(gray, border).data() * unit;
-            const tensor<float> gy = edge::sobel_y(gray, border).data() * unit;
-            const auto average = [&](const tensor<float>& product) {
-                const tensor<float> mean = filter::box_blur(image::from_tensor(product), block_size, border).data();
-                return mean;
-            };
-            return {average(gx * gx), average(gy * gy), average(gx * gy)};
-        }
-
-        std::vector<corner> pick(const image& response, const corner_params& p, const char* where) {
+        std::vector<corner> pick_corners(const image& response, const corner_params& p, const char* where) {
             if (!(p.quality_level > 0.0 && p.quality_level <= 1.0)) {
                 log::raise<log::code::sigma_invalid>(where, "quality_level (and at most 1)", p.quality_level);
             }
             const std::size_t h = response.height(), w = response.width();
-            const auto access = detail::read_pixels(response);
+            const auto access = read_pixels(response);
             const float* r = access.data();
 
             float best = 0.0f;
@@ -84,6 +68,28 @@ namespace cognitive::vision::feature {
             }
             return chosen;
         }
+}
+
+namespace cognitive::vision::feature {
+    namespace {
+        struct structure {
+            tensor<float> a, b, c;   // averaged gx*gx, gy*gy, gx*gy
+        };
+
+        /// The structure tensor of the picture. The gradients are scaled so that a full black / white edge
+        /// is about 1: the absolute size of the responses then does not depend on the 0..255 scale.
+        structure structure_tensor(const image& img, std::size_t block_size, border_mode border, const char* where) {
+            detail::require_odd(block_size, where);
+            const image gray = color::to_grayscale(img);
+            constexpr float unit = 1.0f / 1020.0f;   // the Sobel derivative of a black / white step
+            const tensor<float> gx = edge::sobel_x(gray, border).data() * unit;
+            const tensor<float> gy = edge::sobel_y(gray, border).data() * unit;
+            const auto average = [&](const tensor<float>& product) {
+                const tensor<float> mean = filter::box_blur(image::from_tensor(product), block_size, border).data();
+                return mean;
+            };
+            return {average(gx * gx), average(gy * gy), average(gx * gy)};
+        }
     }
 
     image harris_response(const image& img, std::size_t block_size, double k, border_mode border) {
@@ -101,10 +107,10 @@ namespace cognitive::vision::feature {
     }
 
     std::vector<corner> harris_corners(const image& img, const corner_params& params) {
-        return pick(harris_response(img, params.block_size, params.k, params.border), params, "harris_corners()");
+        return detail::pick_corners(harris_response(img, params.block_size, params.k, params.border), params, "harris_corners()");
     }
 
     std::vector<corner> shi_tomasi_corners(const image& img, const corner_params& params) {
-        return pick(shi_tomasi_response(img, params.block_size, params.border), params, "shi_tomasi_corners()");
+        return detail::pick_corners(shi_tomasi_response(img, params.block_size, params.border), params, "shi_tomasi_corners()");
     }
 }

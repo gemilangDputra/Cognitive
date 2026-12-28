@@ -85,6 +85,13 @@ namespace cognitive::backend {
             return 0;
         }
 
+        /// The QR iteration alone, for a Hessenberg `h` (already scaled) with `q` the basis of the reduction:
+        /// `h` becomes the real Schur form, `q` collects the rotations. Used by the OpenCL tensor.
+        template<class T>
+        static int schur_hessenberg(std::size_t n, std::vector<T>& h, std::vector<T>& q) {
+            return francis(n, h, q) ? 0 : 1;
+        }
+
         template<std::floating_point T>
         static int eig(std::size_t n, const T* a, std::complex<T>* w, std::complex<T>* v) {
             std::vector<T> scaled(a, a + n * n), t(n * n), z(n * n);
