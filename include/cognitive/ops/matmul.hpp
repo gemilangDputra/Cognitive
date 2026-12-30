@@ -62,12 +62,24 @@ namespace cognitive {
                         if (av) g2 = g2.unsqueeze(static_cast<std::ptrdiff_t>(g2.ndim() - (bv ? 0 : 1)));
                         if (bv) g2 = g2.unsqueeze(static_cast<std::ptrdiff_t>(g2.ndim()));
 
+                        // The gradient products run on the backend of the forward one.
+                        const auto product = [&](const tensor& x, const tensor& y) {
+                            if constexpr (std::same_as<B, backend::automatic>) {
+                                return x.matmul(y);
+                            } else {
+                                if (g.size() == 0) return x.matmul(y);   // no forward kernel ran
+                                return x.template matmul<B>(y);
+                            }
+                        };
+                        // A named backend may refuse an expanded (stride 0) gradient, as sum() hands one out.
+                        if constexpr (!std::same_as<B, backend::automatic>) g2 = detail::packed(g2);
+
                         if (na) {
-                            tensor ga = detail::sum_to(g2.matmul(b2.transpose(-2, -1)), a2.shape());
+                            tensor ga = detail::sum_to(product(g2, b2.transpose(-2, -1)), a2.shape());
                             r[0] = av ? ga.squeeze(0) : ga;
                         }
                         if (nb) {
-                            tensor gb = detail::sum_to(a2.transpose(-2, -1).matmul(g2), b2.shape());
+                            tensor gb = detail::sum_to(product(a2.transpose(-2, -1), g2), b2.shape());
                             r[1] = bv ? gb.squeeze(-1) : gb;
                         }
                         return r;

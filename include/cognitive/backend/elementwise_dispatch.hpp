@@ -203,4 +203,25 @@ namespace cognitive::detail {
             return map_apply(a, std::move(op));
         }
     }
+
+    /// `g * x` inside a backward function, on the backend of the forward call. A named backend gets `g`
+    /// packed first: `g` may be an expanded (stride 0) view, as `sum()` hands one out.
+    template<backend::selector B, typename T>
+    tensor<T> gradient_product(const tensor<T>& g, const tensor<T>& x) {
+        if constexpr (std::same_as<B, backend::automatic>) {
+            return binary_apply<B>(g, x, functor::multiplies{}, "backward()");
+        } else {
+            return binary_apply<B>(packed(g), x, functor::multiplies{}, "backward()");
+        }
+    }
+
+    /// `g / x` inside a backward function, the same way as `gradient_product`.
+    template<backend::selector B, typename T>
+    tensor<T> gradient_quotient(const tensor<T>& g, const tensor<T>& x) {
+        if constexpr (std::same_as<B, backend::automatic>) {
+            return binary_apply<B>(g, x, functor::divides{}, "backward()");
+        } else {
+            return binary_apply<B>(packed(g), x, functor::divides{}, "backward()");
+        }
+    }
 }

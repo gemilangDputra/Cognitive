@@ -8,6 +8,7 @@ set(COGNITIVE_TESTS
     decomp
     device
     diag
+    dispatch_autograd
     error
     hardening
     inplace_views

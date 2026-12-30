@@ -81,9 +81,6 @@ namespace cognitive::learn::cl_ops {
                                             const tensor<T, device::kind::opencl>* bias,
                                             const conv_options<D>& opt, std::string_view where) {
         using G = tensor<T, device::kind::opencl>;
-        if constexpr (!std::same_as<B, backend::automatic>) {
-            backend::detail_dispatch::unsupported<B>(where, "convolution", "OpenCL tensors take backend::automatic only");
-        }
         const bool batched = input.ndim() == D + 2;
         if (!batched && input.ndim() != D + 1) log::raise<log::code::conv_input_rank>(where, D + 1, D + 2, input.ndim());
         const G x = batched ? input : input.unsqueeze(0);
@@ -114,9 +111,6 @@ namespace cognitive::learn::cl_ops {
                                                       const tensor<T, device::kind::opencl>* bias,
                                                       const conv_transpose_options<D>& opt, std::string_view where) {
         using G = tensor<T, device::kind::opencl>;
-        if constexpr (!std::same_as<B, backend::automatic>) {
-            backend::detail_dispatch::unsupported<B>(where, "convolution", "OpenCL tensors take backend::automatic only");
-        }
         const auto fail = [&](const std::string& why) { log::raise<log::code::transposed_conv_invalid>(where, why); };
         const bool batched = input.ndim() == D + 2;
         if (!batched && input.ndim() != D + 1) fail("the input has the wrong number of dimensions");

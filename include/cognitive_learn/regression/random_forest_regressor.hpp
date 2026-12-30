@@ -15,17 +15,13 @@
  * `seed` before the threads start, so the result does not depend on `n_jobs`. `tree.seed` is not used.
  */
 
-#include <algorithm>
-#include <atomic>
 #include <cstddef>
-#include <exception>
-#include <mutex>
-#include <numeric>
-#include <random>
-#include <thread>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
+#include <cognitive_learn/common/forest.hpp>
 #include <cognitive_learn/regression/decision_tree_regressor.hpp>
 
 namespace cognitive::learn::regression {
@@ -51,20 +47,13 @@ namespace cognitive::learn::regression {
     template<class T, device::kind D = device::kind::cpu>
     requires properties::fractional_number<T>
     class random_forest_regressor {
-        using tree_type = decision_tree_regressor<T, D>;
-
         public:
         /**
          * @brief Creates an unfitted forest.
          * @param options size of the forest and tree options.
          */
-        explicit random_forest_regressor(random_forest_options options = {}) : options_(options) {
-            if (options_.n_trees < 1) {
-                log::raise<log::code::regressor_option>(
-                    "random_forest_regressor()", "n_trees", 1, options_.n_trees);
-            }
-            tree_type{options_.tree};   // reports bad tree options here, not in fit
-        }
+        explicit random_forest_regressor(random_forest_options options = {})
+            : random_forest_regressor(options, "random_forest_regressor") {}
 
         /**
          * @brief Trains all trees, replacing any previous forest.
@@ -72,38 +61,11 @@ namespace cognitive::learn::regression {
          * @param y targets of shape (samples) or (samples, 1).
          */
         void fit(const tensor<T, D>& x, const tensor<T, D>& y) {
-            const auto data = detail::read_training(x, y, "random_forest_regressor::fit()");
-            std::mt19937 master(options_.seed);
-            std::vector<std::mt19937::result_type> seeds(options_.n_trees);
-            for (auto& seed : seeds) seed = master();
-
-            std::vector<tree_type> trees(options_.n_trees, tree_type{options_.tree});
-
-            std::atomic<std::size_t> next{0};
-            std::exception_ptr failure;
-            std::mutex failure_mutex;
-            const auto work = [&] {
-                try {
-                    for (std::size_t t = next++; t < trees.size(); t = next++) {
-                        std::mt19937 rng(seeds[t]);
-                        trees[t].grow(data, sample_rows(data.rows, rng), rng);
-                    }
-                } catch (...) {
-                    const std::lock_guard lock(failure_mutex);
-                    failure = std::current_exception();
-                }
-            };
-
-            std::size_t jobs = options_.n_jobs != 0 ? options_.n_jobs : std::thread::hardware_concurrency();
-            jobs = std::clamp<std::size_t>(jobs, 1, trees.size());
-            {
-                std::vector<std::jthread> threads;   // joined at the end of this scope
-                threads.reserve(jobs - 1);
-                for (std::size_t i = 1; i < jobs; ++i) threads.emplace_back(work);
-                work();
-            }
-            if (failure) std::rethrow_exception(failure);
-            trees_ = std::move(trees);
+            const auto data = detail::read_training(x, y, where("::fit()"));
+            trees_ = cognitive::learn::detail::grow_forest(
+                data, options_.n_trees, options_.bootstrap, options_.seed, options_.n_jobs,
+                detail::to_cart(options_.tree),
+                [&] { return cognitive::learn::detail::mse_criterion<T>(data.y); });
         }
 
         /**
@@ -112,15 +74,13 @@ namespace cognitive::learn::regression {
          * @return predictions of shape (samples).
          */
         tensor<T, D> predict(const tensor<T, D>& x) const {
-            constexpr auto where = "random_forest_regressor::predict()";
-            if (!fitted()) log::raise<log::code::regressor_not_fitted>(where);
-            const auto data = detail::read_inputs(x, where);
-            const std::size_t d = trees_.front().features_;
-            if (data.features != d) log::raise<log::code::regressor_features>(where, d, data.features);
+            const std::string at = where("::predict()");
+            if (!fitted()) log::raise<log::code::regressor_not_fitted>(at);
+            const auto data = detail::read_query(x, trees_.front().features(), at);
 
             std::vector<T> out(data.rows, T{0});
             for (std::size_t i = 0; i < data.rows; ++i) {
-                for (const tree_type& tree : trees_) out[i] += tree.value_of(data.x.data() + i * d);
+                for (const auto& tree : trees_) out[i] += *tree.value_of(data.x.data() + i * data.features);
                 out[i] /= static_cast<T>(trees_.size());
             }
             return tensor<T, D>::from_flat({data.rows}, out);
@@ -129,20 +89,22 @@ namespace cognitive::learn::regression {
         /// True once `fit` has succeeded.
         bool fitted() const { return !trees_.empty(); }
 
-        private:
-        /// Sample indices of one tree.
-        std::vector<std::size_t> sample_rows(std::size_t count, std::mt19937& rng) const {
-            std::vector<std::size_t> rows(count);
-            if (options_.bootstrap) {
-                std::uniform_int_distribution<std::size_t> draw(0, count - 1);
-                for (std::size_t& r : rows) r = draw(rng);
-            } else {
-                std::iota(rows.begin(), rows.end(), std::size_t{0});
+        protected:
+        /// @param name class name for error messages, a string literal.
+        random_forest_regressor(random_forest_options options, std::string_view name)
+            : options_(options), name_(name) {
+            const std::string at = where("()");
+            if (options_.n_trees < 1) {
+                log::raise<log::code::regressor_option>(at, "n_trees", 1, options_.n_trees);
             }
-            return rows;
+            cognitive::learn::detail::check_cart_options(detail::to_cart(options_.tree), at);
         }
 
+        private:
+        std::string where(std::string_view function) const { return std::string(name_) + std::string(function); }
+
         random_forest_options options_;
-        std::vector<tree_type> trees_;
+        std::string_view name_;
+        std::vector<cognitive::learn::detail::cart<T>> trees_;
     };
 }

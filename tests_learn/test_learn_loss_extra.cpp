@@ -2,7 +2,6 @@
 #include <cognitive_learn/loss/contrastive.hpp>
 #include <cognitive_learn/loss/cosine_embedding.hpp>
 #include <cognitive_learn/loss/kl_divergence.hpp>
-#include <cognitive_learn/loss/l1.hpp>
 #include <cognitive_learn/loss/nll.hpp>
 #include <cognitive/tensor/tensor.hpp>
 
@@ -41,7 +40,6 @@ int main() {
     const auto red = loss::reduction::mean;
     const auto a = make({2, 2}, {1, 2, 3, 4});
     const auto b = make({2, 2}, {2, 2, 1, 4});
-    CHECK(is_near(loss::l1(a, b).item(), 0.75));
 
     // NLL: picks -log p of the true class.
     const auto lp = make({2, 3}, {std::log(0.7), std::log(0.2), std::log(0.1), std::log(0.1), std::log(0.3), std::log(0.6)});

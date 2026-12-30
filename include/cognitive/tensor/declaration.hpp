@@ -210,13 +210,11 @@ namespace cognitive {
         }
 
         // ---- device (access.hpp) ---------------------------------------
-        /// Where the elements live. Always `cpu` for now.
+        /// Where the elements live: always `cpu` for this type (OpenCL tensors are `tensor<T, device::kind::opencl>`).
         cognitive::device::kind device() const noexcept { return cognitive::device::kind::cpu; }
-        /// The tensor on `target`. For `cpu` this is the same handle (shared storage, nothing
-        /// is copied); `opencl` and `cuda` are not implemented yet and raise.
-        tensor to(cognitive::device::kind target) const;
-        /// The same chosen at compile time, which can change the type: `to<device::kind::opencl>()` copies
-        /// to the device (include tensor/tensor_opencl.hpp). A gradient does not cross devices.
+        /// The tensor on device `D`, chosen at compile time because it changes the type. `to<device::kind::cpu>()`
+        /// is the same handle; `to<device::kind::opencl>()` copies to the device (include
+        /// tensor/tensor_opencl.hpp). A gradient does not cross devices.
         template<cognitive::device::kind D>
         cognitive::tensor<T, D> to() const;
 

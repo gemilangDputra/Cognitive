@@ -16,6 +16,7 @@
  *
  * Backend `B` runs the two matrix products and the softmax: `automatic`, `native`, `onednn` (strict, float),
  * or `blas` / `eigen` for the products only. Gradients come from autograd of those operations.
+ * `native` also keeps the scaling and the masks native (dropout and the engine's adding of gradients are `automatic`).
  */
 
 #include <cmath>

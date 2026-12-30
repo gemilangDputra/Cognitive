@@ -43,5 +43,6 @@ namespace cognitive::learn::functional {
     using activation::relu;
     using activation::sigmoid;
     using activation::softmax;
+    using activation::softplus;
     using activation::tanh;
 }

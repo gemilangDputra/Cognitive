@@ -25,10 +25,7 @@
 #include <utility>
 #include <vector>
 
-#include <cognitive/geometry/text.hpp>
-#include <cognitive/tensor/tensor.hpp>
-#include <cognitive/tensor/tensor_opencl.hpp>   // empty without OpenCL
-#include <cognitive_learn/module.hpp>
+#include <cognitive_learn/regression/linear_model.hpp>
 
 namespace cognitive::learn::regression {
     /// Solvers of `linear_regressor`.
@@ -57,13 +54,14 @@ namespace cognitive::learn::regression {
      */
     template<class T, device::kind D = device::kind::cpu>
     requires properties::fractional_number<T>
-    class linear_regressor {
+    class linear_regressor : public linear_model<T, D> {
         public:
         /**
          * @brief Creates an unfitted regressor.
          * @param options solver and its hyperparameters.
          */
-        explicit linear_regressor(linear_regressor_options<T> options = {}) : options_(options) {
+        explicit linear_regressor(linear_regressor_options<T> options = {})
+            : linear_model<T, D>("linear_regressor"), options_(options) {
             if (options_.solver == linear_regressor_solver::gradient_descent &&
                 !(options_.learning_rate > T{0})) {
                 log::raise<log::code::learning_rate_invalid>("linear_regressor()", options_.learning_rate);
@@ -79,8 +77,8 @@ namespace cognitive::learn::regression {
             check_fit_inputs(x, y);
             const tensor<T, D> target = y.reshape({static_cast<std::ptrdiff_t>(x.shape()[0])});
 
-            coef_.reset();
-            intercept_ = T{0};
+            this->coef_.reset();
+            this->intercept_ = T{0};
             loss_history_.reset();
 
             if (options_.solver == linear_regressor_solver::closed_form) {
@@ -90,42 +88,10 @@ namespace cognitive::learn::regression {
             }
         }
 
-        /**
-         * @brief Predicts the targets.
-         * @param x inputs of shape (samples, features).
-         * @return predictions of shape (samples).
-         */
-        tensor<T, D> predict(const tensor<T, D>& x) const {
-            const tensor<T, D>& w = fitted_coef("linear_regressor::predict()");
-            if (x.ndim() != 2) {
-                log::raise<log::code::regressor_input_rank>(
-                    "linear_regressor::predict()", x.ndim(), shape_text(x.shape()));
-            }
-            if (x.shape()[1] != w.shape()[0]) {
-                log::raise<log::code::regressor_features>(
-                    "linear_regressor::predict()", w.shape()[0], x.shape()[1]);
-            }
-            return x.matmul(w) + intercept_;
-        }
-
-        /// Weights `w`, shape (features).
-        const tensor<T, D>& coef() const { return fitted_coef("linear_regressor::coef()"); }
-
-        /// Intercept `b`, zero when `fit_intercept` is false.
-        T intercept() const { return intercept_; }
-
-        /// True once `fit` has succeeded.
-        bool fitted() const { return coef_.has_value(); }
-
         /// MSE per epoch for gradient descent, `std::nullopt` for closed form.
         const std::optional<std::vector<T>>& loss_history() const { return loss_history_; }
 
         private:
-        const tensor<T, D>& fitted_coef(std::string_view where) const {
-            if (!coef_) log::raise<log::code::regressor_not_fitted>(where);
-            return *coef_;
-        }
-
         /// Checks the shapes before any state changes.
         void check_fit_inputs(const tensor<T, D>& x, const tensor<T, D>& y) const {
             if (x.ndim() != 2) {
@@ -146,7 +112,7 @@ namespace cognitive::learn::regression {
         /// Least squares on [x | 1], so theta = [w, b].
         void fit_closed_form(const tensor<T, D>& x, const tensor<T, D>& y) {
             if (!options_.fit_intercept) {
-                coef_ = lstsq(x, y).solution;
+                this->coef_ = lstsq(x, y).solution;
                 return;
             }
             const std::size_t n = x.shape()[0];
@@ -154,8 +120,8 @@ namespace cognitive::learn::regression {
             const tensor<T, D> a = x.cat(tensor<T, D>::ones({n, 1}), 1);
             const tensor<T, D> theta = lstsq(a, y).solution;
 
-            coef_ = theta.slice(0, 0, d).copy();
-            intercept_ = theta.at({d});
+            this->coef_ = theta.slice(0, 0, d).copy();
+            this->intercept_ = theta.at({d});
         }
 
         /// Full-batch gradient descent for `epochs` updates.
@@ -177,17 +143,13 @@ namespace cognitive::learn::regression {
                 w = w - xt.matmul(err) * (options_.learning_rate * scale);
                 if (options_.fit_intercept) b -= options_.learning_rate * scale * err.sum().at({});
             }
-            coef_ = std::move(w);
-            intercept_ = b;
+            this->coef_ = std::move(w);
+            this->intercept_ = b;
             loss_history_ = std::move(history);
         }
 
         /// Hyperparameters.
         linear_regressor_options<T> options_;
-        /// Learned weights; empty until `fit` succeeds.
-        std::optional<tensor<T, D>> coef_;
-        /// Learned intercept.
-        T intercept_ = T{0};
         /// MSE per epoch, gradient descent only.
         std::optional<std::vector<T>> loss_history_;
     };

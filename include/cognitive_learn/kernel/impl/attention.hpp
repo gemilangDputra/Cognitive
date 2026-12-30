@@ -8,6 +8,7 @@
 #include <type_traits>
 #include <vector>
 #include <cognitive/log/report.hpp>
+#include <cognitive/ops/arithmetic.hpp>
 #include <cognitive/ops/matmul.hpp>
 #include <cognitive/tensor/tensor.hpp>
 #include <cognitive_learn/activation/softmax.hpp>
@@ -35,11 +36,21 @@ namespace cognitive::learn::functional {
             if (!ok) log::raise<log::code::attention_shape>(where, "q, k and v need {..., L, D}, {..., S, D}, {..., S, Dv}");
 
             const T scale = static_cast<T>(1.0 / std::sqrt(static_cast<double>(q.shape()[n - 1])));
+            // `native` is strict: the scaling and the masks stay on the native kernels too (the other named
+            // backends cover the products and the softmax only, see functional/attention.hpp).
+            constexpr bool strict_native = D == device::kind::cpu && std::same_as<B, backend::native>;
+            const auto add_to_scores = [](const tensor<T, D>& s, const tensor<T, D>& addend) {
+                if constexpr (strict_native) return cognitive::add<backend::native>(s, addend);
+                else return s + addend;
+            };
             tensor<T, D> scores = [&] {
-                if constexpr (D == device::kind::cpu) return q.template matmul<B>(k.transpose(-2, -1)) * scale;
+                if constexpr (strict_native) {
+                    return cognitive::multiply<backend::native>(q.template matmul<B>(k.transpose(-2, -1)),
+                                                                tensor<T, D>::full({}, scale));
+                } else if constexpr (D == device::kind::cpu) return q.template matmul<B>(k.transpose(-2, -1)) * scale;
                 else return q.matmul(k.transpose(-2, -1)) * scale;
             }();
-            if (mask) scores = scores + *mask;
+            if (mask) scores = add_to_scores(scores, *mask);
             if (opt.causal) {
                 const std::size_t l = q.shape()[n - 2], s = k.shape()[n - 2];
                 if constexpr (D == device::kind::cpu) {
@@ -49,7 +60,7 @@ namespace cognitive::learn::functional {
                     for (std::size_t t = 0; t < l; ++t) {
                         for (std::size_t j = t + 1; j < s; ++j) causal[t * s + j] = low;
                     }
-                    scores = scores + tensor<T, D>::from_flat(shape_t{l, s}, causal);
+                    scores = add_to_scores(scores, tensor<T, D>::from_flat(shape_t{l, s}, causal));
                 } else {
                     // log(1) = 0 keeps a score, log(0) = -inf hides it; built on the device.
                     using Ids = tensor<std::int64_t, D>;

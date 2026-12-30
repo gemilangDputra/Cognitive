@@ -19,9 +19,6 @@ namespace cognitive::learn::cl_ops {
                                             bool is_max, std::string_view where) {
         using G = tensor<T, device::kind::opencl>;
         using L = tensor<std::conditional_t<std::is_void_v<T>, T, std::int64_t>, device::kind::opencl>;
-        if constexpr (!std::same_as<B, backend::automatic>) {
-            backend::detail_dispatch::unsupported<B>(where, "pooling", "OpenCL tensors take backend::automatic only");
-        }
         const bool batched = input.ndim() == D + 2;
         if (!batched && input.ndim() != D + 1) log::raise<log::code::pool_input_rank>(where, D + 1, D + 2, input.ndim());
         const G x = batched ? input : input.unsqueeze(0);

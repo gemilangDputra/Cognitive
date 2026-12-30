@@ -6,7 +6,7 @@
  *
  * The core knows none of these operations. Each functor carries the formula (the generic loop) and, where a
  * library has it, its own `onednn()` / `eigen()` kernel, which the core's dispatchers call
- * (see cognitive/kernel/native/functors.hpp).
+ * (see cognitive/kernel/native/functors.hpp). Softplus has its own files: kernel/impl/softplus.hpp.
  */
 
 #include <cmath>

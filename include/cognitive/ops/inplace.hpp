@@ -71,8 +71,8 @@ namespace cognitive {
                 const tensor before = reads_target && operand.requires_grad() ? this->copy() : *this;
                 if constexpr (std::is_same_v<Op, functor::plus>) detail::add_record(next, before, operand);
                 else if constexpr (std::is_same_v<Op, functor::minus>) detail::sub_record(next, before, operand);
-                else if constexpr (std::is_same_v<Op, functor::multiplies>) detail::mul_record(next, before, operand);
-                else detail::div_record(next, before, operand);
+                else if constexpr (std::is_same_v<Op, functor::multiplies>) detail::mul_record<backend::automatic>(next, before, operand);
+                else detail::div_record<backend::automatic>(next, before, operand);
             }
         }
 

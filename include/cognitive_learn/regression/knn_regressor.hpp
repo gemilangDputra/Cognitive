@@ -13,23 +13,14 @@
  * Brute-force search on the host. Features are not scaled, so scale them first if their ranges differ.
  */
 
-#include <algorithm>
-#include <cmath>
 #include <utility>
 #include <vector>
 
-#include <cognitive_learn/regression/tree_data.hpp>
+#include <cognitive_learn/common/neighbors.hpp>
 
 namespace cognitive::learn::regression {
-    /// How neighbours are weighted.
-    enum class knn_weights { uniform, distance };
-
-    /// Hyperparameters of `knn_regressor`.
-    struct knn_options {
-        /// Number of neighbours, from 1 to the number of training samples.
-        std::size_t n_neighbors = 5;
-        knn_weights weights = knn_weights::uniform;
-    };
+    using cognitive::learn::knn_options;
+    using cognitive::learn::knn_weights;
 
     /**
      * @brief k-nearest-neighbours regressor.
@@ -41,10 +32,7 @@ namespace cognitive::learn::regression {
     class knn_regressor {
         public:
         explicit knn_regressor(knn_options options = {}) : options_(options) {
-            if (options_.n_neighbors < 1) {
-                log::raise<log::code::regressor_option>(
-                    "knn_regressor()", "n_neighbors", 1, options_.n_neighbors);
-            }
+            cognitive::learn::detail::check_knn_options(options_, "knn_regressor()");
         }
 
         /// Stores x (samples, features) and y (samples) or (samples, 1).
@@ -61,38 +49,15 @@ namespace cognitive::learn::regression {
         tensor<T, D> predict(const tensor<T, D>& x) const {
             constexpr auto where = "knn_regressor::predict()";
             if (!fitted()) log::raise<log::code::regressor_not_fitted>(where);
-            const auto query = detail::read_inputs(x, where);
-            const std::size_t d = data_.features;
-            if (query.features != d) log::raise<log::code::regressor_features>(where, d, query.features);
+            const auto query = detail::read_query(x, data_.features, where);
 
-            const std::size_t k = options_.n_neighbors;
-            std::vector<std::pair<T, std::size_t>> near_rows(data_.rows);   // (squared distance, row)
-            std::vector<T> out(query.rows);
-            for (std::size_t q = 0; q < query.rows; ++q) {
-                for (std::size_t r = 0; r < data_.rows; ++r) {
-                    T sum = T{0};
-                    for (std::size_t j = 0; j < d; ++j) {
-                        const T diff = query.x[q * d + j] - data_.x[r * d + j];
-                        sum += diff * diff;
-                    }
-                    near_rows[r] = {sum, r};
-                }
-                // Ties go to the earlier training row.
-                std::partial_sort(near_rows.begin(), near_rows.begin() + k, near_rows.end());
-
-                const bool exact = options_.weights == knn_weights::distance && near_rows[0].first == T{0};
-                T total = T{0};
-                T weight_sum = T{0};
-                for (std::size_t i = 0; i < k; ++i) {
-                    const auto [squared, row] = near_rows[i];
-                    T weight = T{1};
-                    if (exact) weight = squared == T{0} ? T{1} : T{0};
-                    else if (options_.weights == knn_weights::distance) weight = T{1} / std::sqrt(squared);
-                    total += weight * data_.y[row];
-                    weight_sum += weight;
-                }
-                out[q] = total / weight_sum;
-            }
+            std::vector<T> out(query.rows, T{0}), weights(query.rows, T{0});
+            cognitive::learn::detail::for_neighbors(
+                data_, query, options_, [&](std::size_t q, std::size_t row, T weight) {
+                    out[q] += weight * data_.y[row];
+                    weights[q] += weight;
+                });
+            for (std::size_t q = 0; q < query.rows; ++q) out[q] /= weights[q];
             return tensor<T, D>::from_flat({query.rows}, out);
         }
 

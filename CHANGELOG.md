@@ -1,8 +1,31 @@
 # Changelog
 
+## [1.5.0] - 2026-12-29
+
+### Added in 1.5.0
+
+- Learn: `cosine_similarity` with opencl kernel.
+- Learn: `softplus` activation (`activation::softplus`, `softplus_`, `functional::softplus`, `nn::softplus`), with oneDNN, Eigen and OpenCL kernels.
+- Learn: `elastic_net_regressor`, `svr_regressor` (linear, RBF and polynomial kernels), `gradient_boosting_regressor` and `extra_trees_regressor`.
+- Learn: `logistic_regression`, `knn_classifier`, `gaussian_nb_classifier`, `gradient_boosting_classifier` and `extra_trees_classifier`.
+- Learn: `tree_splitter::random` in the decision tree options, and `knn_options::n_jobs`.
+- Learn: `svc_classifier` (linear, RBF and polynomial kernels; one against the rest for more than two classes).
+- Learn: `focal`, `hinge` and `log_cosh` losses.
+- Error codes `E1067` and `E1068`.
+- Tests `learn_ensembles`, `learn_classifiers` and `learn_elastic_net_svr`.
+
+### Changed in 1.5.0
+
+- All tree models share one tree implementation (`common/cart.hpp`), and it reuses its buffers between nodes. Forests, classifiers and linear models share their common code. `lasso_regressor` is now the elastic net with `l1_ratio = 1`.
+- `knn_regressor` predicts large inputs on several threads.
+- Activations on OpenCL tensors run in one kernel pass for `sigmoid`, `softplus` and `gelu`, and for the backward of `relu`, `sigmoid`, `tanh`, `softplus` and `gelu`.
+- The backward of `softplus` uses the oneDNN / Eigen sigmoid kernels, and the backward of `gelu` no longer computes `float` and `double` through `long double`.
+- `svr_regressor` and `svc_classifier` share one SMO solver (`common/smo.hpp`); `svr_kernel` is now an alias of `svm_kernel`.
+- OpenCL convolution, pooling and recurrent operations ignore the backend argument, like the other OpenCL operations.
+
 ## [1.4.0] - 2026-12-28
 
-### Added
+### Added in 1.4.0
 
 - Learn: regression models in `cognitive_learn/regression/`, all with `fit` and `predict`:
   - `linear_regressor`: closed form or gradient descent, with an optional intercept and a loss history.
@@ -13,7 +36,7 @@
 - Error codes `E1058`-`E1064` and `E1066`, and warning `W1065` for a lasso fit that does not converge.
 - Tests `learn_linear_regression`, `learn_tree_regression`, `learn_more_regression` and `learn_tree_classification`.
 
-### Fixed
+### Fixed in 1.4.0
 
 - OpenCL: renamed a variable called `near` to `nearest` in `opencl_ops.hpp`. It clashed with the `near` macro of the Windows headers and stopped the build.
 
@@ -23,7 +46,7 @@
 
 ## [1.3.0] - 2026-12-27
 
-### Added
+### Added in 1.3.0
 
 - OpenCL tensor: linear algebra with `float` and `double`, as members and as `cognitive::` functions: `solve`, `inv`, `det`, `trace`, `rank`, `cond`, `cholesky`, `qr`, `lu`, `svd`, `eigh`, `eigvalsh`, `lstsq` (`cognitive/tensor/opencl_linalg.hpp`, included by `tensor_opencl.hpp`). Shapes, batches, errors and gradients are those of the CPU tensor.
 - OpenCL tensor: `eig`, `eigvals` and `schur` (`float`, `double`). Hybrid: Hessenberg reduction on the device, QR iteration on the host.
@@ -35,7 +58,7 @@
 - Vision: benchmark `cognitive_vision_benchmark_opencl` and `examples_vision/benchmark_opencl.sh`.
 - Tests `opencl_linalg` (OpenCL results and gradients against the CPU ones, `eig` / `schur` included) and `vision_opencl`, including large pictures (`COGNITIVE_VISION_TEST_SIZE=WxH`).
 
-### Changed
+### Changed in 1.3.0
 
 - The result structs `svd_result`, `qr_result`, `lu_result`, `eigh_result`, `lstsq_result` and `schur_result` have a second template argument, the device (default `cpu`). Code that forward-declared them must change.
 - The linear algebra functions deduce the device of their arguments. Code that passed all their template arguments explicitly, or took their address, may need to change.
@@ -53,7 +76,7 @@
 
 ## [1.2.0] - 2026-12-27
 
-### Added
+### Added in 1.2.0
 
 - Learn: every `nn` layer, `sequential`, `residual` and `trainer` work on OpenCL. Layers take the device as their last template argument (`nn::linear<float, device::kind::opencl>`, `nn::conv2d<float, backend::automatic, device::kind::opencl>`); containers and the trainer take it from the layers. Initial weights are made on the host, so a seed gives the same weights on both devices. Samples stay on the host and the trainer moves each batch.
 - Learn: `data::mini_batch<T, D>`, `data::to_device<D>(batch)`, `nn::device_of_v<M>`, `nn::stateless_module`; `num_parameters()` on every layer.
@@ -65,7 +88,7 @@
 - OpenCL tensor: `t(i, j) = v` writes one element (queued).
 - `to<device::kind::cpu>()` and `to<device::kind::opencl>()` on both tensors. A tensor that requires grad is refused in grad mode.
 
-### Changed
+### Changed in 1.2.0
 
 - Learn: the transposed, pointwise and pooling layer names (`transposed_conv2d`, `max_pool2d`, ...) are now aliases of one class template per family. Code that specialized or forward-declared them must change.
 - OpenCL kernel paths are recognised as absolute on Windows too.
@@ -77,7 +100,7 @@
 
 ## [1.1.0] - 2026-12-26
 
-### Added
+### Added in 1.1.0
 
 - OpenCL tensor: `argmax`, `argmin`, `norm`, `length`, `distance`, `cat`, `stack` (also `cat_`, `stack_`), `diag`, `pow_`, `<<`, `== != < > <= >=`, `&& || !`, `& | ^`, `all`, `any` and `astype<U>()` (from integers). Comparisons and logic return `tensor<std::uint8_t>` with 1 / 0.
 - OpenCL tensor: `maximum`, `minimum` and `pow` take a number as well as a tensor.

@@ -20,11 +20,13 @@
  */
 
 #include <array>
+#include <concepts>
 #include <cstddef>
 
 #include <cognitive/autograd/record.hpp>
 #include <cognitive/backend/selection.hpp>
 #include <cognitive/geometry/validate.hpp>       // shape::normalize_dim
+#include <cognitive/ops/arithmetic.hpp>          // subtract<B>, multiply<B>
 #include <cognitive/ops/reduce.hpp>              // sum(dim, keepdim)
 #include <cognitive/properties/is_can_math.hpp>
 #include <cognitive/tensor/core.hpp>
@@ -44,17 +46,23 @@ namespace cognitive::learn::activation {
         if constexpr (autograd::differentiable<T>) {
             if (autograd::needs_graph(a)) {
                 autograd::record(out, "Softmax", std::array{&a}, {&out}, [y = out.detach(), d](const tensor<T>& g) {
+                    // the element-wise steps stay on the backend of the forward call; `sum` is always native
+                    const tensor<T> gy = cognitive::detail::gradient_product<B>(g, y);
+                    const tensor<T> total = gy.sum(static_cast<std::ptrdiff_t>(d), true);
                     autograd::grad_list<T> r;
-                    r.emplace_back(y * (g - (g * y).sum(static_cast<std::ptrdiff_t>(d), true)));
+                    if constexpr (std::same_as<B, backend::automatic>) {
+                        r.emplace_back(y * (g - total));
+                    } else {
+                        const tensor<T> centered = cognitive::subtract<B>(cognitive::detail::packed(g), total);
+                        r.emplace_back(cognitive::multiply<B>(y, centered));
+                    }
                     return r;
                 });
             }
         }
         return out;
     }
-}
-
-namespace cognitive::learn::activation {
+    
     /// OpenCL form. The backend argument is ignored.
     template<backend::selector B = backend::automatic, typename T> requires properties::can_float_math<T>
     tensor<T, device::kind::opencl> softmax(const tensor<T, device::kind::opencl>& a, std::ptrdiff_t dim = -1) {

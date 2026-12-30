@@ -41,7 +41,7 @@ namespace cognitive::detail {
                         return in ? T{1} : T{};
                     };
                     autograd::grad_list<T> r;
-                    r.emplace_back(g * broadcast_map<T>(a, a, inside, "backward()"));
+                    r.emplace_back(gradient_product<B>(g, broadcast_map<T>(a, a, inside, "backward()")));
                     return r;
                 });
             }

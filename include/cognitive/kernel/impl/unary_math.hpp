@@ -38,7 +38,7 @@ namespace cognitive::detail {
                 autograd::record(out, name, std::array{&a}, {read_x ? &a : nullptr, read_y ? &out : nullptr},
                                  [a, y = out.detach(), slope](const tensor<T>& g) {
                     autograd::grad_list<T> r;
-                    r.emplace_back(g * broadcast_map<T>(a, y, slope, "backward()"));
+                    r.emplace_back(gradient_product<B>(g, broadcast_map<T>(a, y, slope, "backward()")));
                     return r;
                 });
             }

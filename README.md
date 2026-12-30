@@ -18,10 +18,10 @@ it, and train a neural network on it, all in C++ and in one build.
 
 | Module | What it does |
 | --- | --- |
-| [Core](docs/cognitive.md) | Tensors, autograd, linear algebra, save and load |
-| [Learn](docs/cognitive_learn.md) | Neural network layers, losses, optimizers and a trainer |
-| [Vision](docs/cognitive_vision.md) | Images, image processing and video |
-| [Wave](docs/cognitive_wave.md) | Signals and audio files |
+| [Core](docs/cognitive/index.md) | Tensors, autograd, linear algebra, save and load |
+| [Learn](docs/learn/index.md) | Neural network layers, losses, optimizers and a trainer |
+| [Vision](docs/vision/index.md) | Images, image processing and video |
+| [Wave](docs/wave/index.md) | Signals and audio files |
 
 Planned: **Lab** (scientific computing), **Geo** (geometry) and **Playground** (notebook-style environment).
 
@@ -29,11 +29,11 @@ Planned: **Lab** (scientific computing), **Geo** (geometry) and **Playground** (
 
 You need a C++20 compiler, CMake 3.18 or newer and spdlog.
 
-[Get Started](docs/GET_STARTED.md) takes you to a first trained model.
+[Get Started](docs/get-Started.md) takes you to a first trained model.
 
 ## Documentation
 
-- [Documentation index](docs/README.md)
+- [Documentation index](docs/index.md)
 - [Install](docs/INSTALL.md)
 - [Build options and dependencies](docs/BUILD.md)
 - [CMake layout and plug-ins](docs/CMAKE.md)

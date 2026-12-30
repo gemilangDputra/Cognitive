@@ -2,7 +2,7 @@
 
 /**
  * @file regression/tree_data.hpp
- * @brief Host copies and input checks shared by the tree regressors.
+ * @brief Host copies and input checks shared by the models that work on the host.
  */
 
 #include <cmath>
@@ -48,6 +48,16 @@ namespace cognitive::learn::regression::detail {
         };
         if constexpr (D == device::kind::cpu) read(x);
         else read(x.to_host());
+        return data;
+    }
+
+    /// `read_inputs` for `predict`: the feature count must match the training data.
+    template<class T, device::kind D>
+    table<T> read_query(const tensor<T, D>& x, std::size_t features, std::string_view where) {
+        table<T> data = read_inputs(x, where);
+        if (data.features != features) {
+            log::raise<log::code::regressor_features>(where, features, data.features);
+        }
         return data;
     }
 

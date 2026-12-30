@@ -23,9 +23,14 @@
 #include <cognitive_learn/loss/reduction.hpp>
 #include <cognitive_learn/module.hpp>
 
+#include <concepts>
+
+#include <cognitive/backend/selection.hpp>   // selector, automatic, native
+#include <cognitive/ops/arithmetic.hpp>     // subtract<B>
+
 namespace cognitive::learn::loss {
     /// Mean absolute error between `prediction` and `target`, which must have the same shape.
-    template<typename T, device::kind D = device::kind::cpu>
+    template<backend::selector B = backend::automatic, typename T, device::kind D = device::kind::cpu>
     tensor<T, D> mae(const tensor<T, D>& prediction, const tensor<T, D>& target,
                   reduction how = reduction::mean) {
         if (prediction.shape() != target.shape()) {
@@ -34,7 +39,13 @@ namespace cognitive::learn::loss {
                                                        cognitive::shape_text(target.shape()));
         }
 
+        // A named CPU backend computes the difference and |.| on that backend (abs has no BLAS routine:
+        // `abs<blas>` reports it as unsupported).
+        if constexpr (D == device::kind::cpu && !std::same_as<B, backend::automatic>) {
+            const tensor<T, D> absolute = cognitive::abs<B>(cognitive::subtract<B>(prediction, target));
+            return detail::apply_reduction_on<B>(absolute, how, "mae");
+        }
         const tensor<T, D> absolute = (prediction - target).abs();
         return detail::apply_reduction(absolute, how, "mae");
     }
-}
+}

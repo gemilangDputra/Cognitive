@@ -18,6 +18,7 @@
 #include <cognitive/properties/is_can_math.hpp>
 #include <cognitive/tensor/core.hpp>
 #include <cognitive_learn/kernel/impl/activation.hpp>
+#include <cognitive_learn/kernel/opencl/activation.hpp>   // empty without OpenCL
 #include <cognitive_learn/module.hpp>
 
 namespace cognitive::learn::activation {
@@ -29,18 +30,20 @@ namespace cognitive::learn::activation {
     }
 }
 
+#if COGNITIVE_HAS_OPENCL
 namespace cognitive::learn::activation {
-    /// OpenCL form. The backend argument is ignored.
+    /// OpenCL form: `maximum` forward, one kernel backward. The backend argument is ignored.
     template<backend::selector B = backend::automatic, typename T> requires properties::can_float_math<T>
     tensor<T, device::kind::opencl> relu(const tensor<T, device::kind::opencl>& a) {
         tensor<T, device::kind::opencl> out = a.detach().maximum(T{0});
         if (autograd::needs_graph(a)) {
-            autograd::record(out, "Relu", std::array{&a}, {&a, nullptr}, [x = a.detach(), y = out.detach()](const tensor<T, device::kind::opencl>& g) {
+            autograd::record(out, "Relu", std::array{&a}, {&a, nullptr}, [x = a.detach()](const tensor<T, device::kind::opencl>& g) {
                 autograd::grad_list<T, device::kind::opencl> r;
-                r.emplace_back(g * (x > T{0}).template astype<T>());
+                r.emplace_back(cl_ops::activation_backward(g, x, "relu_backward"));
                 return r;
             });
         }
         return out;
     }
 }
+#endif

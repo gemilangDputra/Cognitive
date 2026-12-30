@@ -2,7 +2,7 @@
 
 /**
  * @file loss/pair_check.hpp
- * @brief Argument checks shared by the losses on pairs of embeddings.
+ * @brief Argument checks shared by the losses with two allowed target values and on pairs of embeddings.
  */
 
 #include <cstddef>
@@ -16,6 +16,22 @@
 #include <cognitive_learn/loss/host_values.hpp>
 
 namespace cognitive::learn::loss::detail {
+    /// `target` holds only `a` or `b`. On a device with checks off, `guard_target` handles the values.
+    template<typename T, device::kind D = device::kind::cpu>
+    void check_target_values(const tensor<T, D>& target, T a, T b, const char* allowed, const char* where) {
+        if constexpr (D != device::kind::cpu) {
+            if constexpr (!cognitive::learn::config::device_checks) {
+                return;
+            } else {
+                if (((target == a) || (target == b)).all()) return;
+                // Something is invalid: the host loop below names it.
+            }
+        }
+        for (const T v : host_values(target)) {
+            if (v != a && v != b) log::raise<log::code::loss_target_value>(where, v, allowed);
+        }
+    }
+
     /// `x1` and `x2` have the same shape, `target` has it without `dim` and holds only `a` or `b`.
     /// Returns the normalized `dim`.
     template<typename T, device::kind D = device::kind::cpu>
@@ -34,17 +50,7 @@ namespace cognitive::learn::loss::detail {
             log::raise<log::code::loss_shape_mismatch>(where, cognitive::shape_text(expected),
                                                        cognitive::shape_text(target.shape()));
         }
-        if constexpr (D != device::kind::cpu) {
-            if constexpr (!cognitive::learn::config::device_checks) {
-                return static_cast<std::ptrdiff_t>(d);   // values are handled by `guard_target`
-            } else {
-                if (((target == a) || (target == b)).all()) return static_cast<std::ptrdiff_t>(d);
-                // Something is invalid: the host loop below names it.
-            }
-        }
-        for (const T v : host_values(target)) {
-            if (v != a && v != b) log::raise<log::code::loss_target_value>(where, v, allowed);
-        }
+        check_target_values(target, a, b, allowed, where);
         return static_cast<std::ptrdiff_t>(d);
     }
 

@@ -16,7 +16,7 @@
 #include <vector>
 
 namespace cognitive {
-    /// Same arguments and equations as the CPU `rnn_layer`; only `backend::automatic`.
+    /// Same arguments and equations as the CPU `rnn_layer`; the backend argument is ignored.
     template<backend::selector B = backend::automatic, typename T> requires std::floating_point<T>
     rnn_layer_result<T, device::kind::opencl> rnn_layer(rnn_cell cell, const tensor<T, device::kind::opencl>& x,
             const tensor<T, device::kind::opencl>& h0, const tensor<T, device::kind::opencl>* c0,
@@ -27,9 +27,6 @@ namespace cognitive {
         namespace A = cognitive::learn::activation;
         constexpr const char* where = "rnn_layer()";
         const auto fail = [&](const std::string& why) { log::raise<log::code::rnn_invalid>(where, why); };
-        if constexpr (!std::same_as<B, backend::automatic>) {
-            backend::detail_dispatch::unsupported<B>(where, "rnn", "OpenCL tensors take backend::automatic only");
-        }
         const auto require = [&](const G& t, const shape_t& expected, const char* name) {
             if (t.shape() != expected) {
                 fail(std::string(name) + " must have shape " + shape_text(expected) + " but has " + shape_text(t.shape()));

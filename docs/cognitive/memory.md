@@ -1,96 +1,42 @@
-# Memory
+# Memory Management and Threading
 
-How tensors own, share and protect their data. The code is in `include/cognitive/memory/`.
+CPU storage is in `<cognitive/device/cpu/storage.hpp>` (namespace `cognitive::device::cpu`).
 
-- [Philosophy](#philosophy)
-- [Layers](#layers)
-- [Ownership and views](#ownership-and-views)
-- [Allocation](#allocation)
-- [Access and locking](#access-and-locking)
-- [Versions](#versions)
-- [Rules for kernel authors](#rules-for-kernel-authors)
-- [Trade-offs](#trade-offs)
+## Ownership
 
-## Philosophy
+A tensor holds its geometry and a shared pointer to a `storage<T>`, which owns an aligned buffer, a reader/writer lock and a version counter. Views share storage. The buffer is freed with its last owner, so a small view keeps a large buffer alive; use `copy()` to release it.
 
-- **One object, one lifetime.** Storage is reference counted. You never free tensor memory yourself.
-- **Views never copy.** A copy of the data happens when you ask for it with `copy()`.
-- **No access without a lock.** Elements are reached through access objects that hold the lock.
-- **Safety before speed.** Locking has a cost, and Cognitive accepts it so that shared storage stays safe across threads.
+- Default alignment is 64 bytes.
+- Trivial element types start uninitialized. Use `zeros` or `full` when you need values.
 
-## Layers
-
-```text
-tensor<T>        geometry (shape, stride, offset) + layout + read-only flag + graph node
-    │ shared_ptr
-storage<T>       size + alignment + reader/writer lock + version
-    │ unique_ptr with aligned_deleter
-raw buffer       aligned memory
-```
-
-The storage knows nothing about shapes. The geometry knows nothing about the element type. This keeps views cheap: they are pure functions from one geometry to another.
-
-## Ownership and views
-
-```cpp
-auto a = cognitive::tensor<float>::zeros({2, 3});
-
-auto b = a;                  // same storage
-auto t = a.transpose(0, 1);  // same storage, other geometry
-auto c = a.copy();           // new storage
-```
-
-`a.shares_storage_with(t)` is true and `a.shares_storage_with(c)` is false. The buffer is freed when the last handle and the last access object are gone. A small view therefore keeps the whole buffer alive; use `copy()` to let a large one go.
-
-`as_const()` gives a view that cannot be written (error `E0302`). It does not freeze the data: other handles can still change it.
-
-## Allocation
-
-- The default alignment is 64 bytes: one cache line, and suitable for AVX-512. An element type with a stricter alignment gets its own.
-- Trivially default constructible types, such as `float`, start **uninitialized**. Use `zeros` or `full` when you need a value.
-- Other types are value-initialized and destroyed with the storage. If a constructor throws, the elements already built are destroyed.
-- A size that would overflow is rejected before allocating.
-
-## Access and locking
+## Direct access
 
 ```cpp
 {
-    auto read = a.request_read();              // shared lock
+    auto read = a.request_read();                 // shared lock
     const float* first = read.data() + a.offset();
-}                                              // released here
+}
 {
-    auto write = a.request_write();            // exclusive lock
+    auto write = a.request_write();               // exclusive lock
     write.data()[a.offset()] = 1.0f;
 }
 ```
 
-`data()` points to the start of the storage, not of the view. Add `offset()` and follow `stride()`.
+`data()` points to the start of the storage, not the view. Apply `offset()` and `stride()`.
 
-Many readers or one writer may hold the lock. An access object also keeps the storage alive, and releases the lock before it can free the storage.
+The lock is **not recursive**: while you hold a write access, call no other operation on that storage. Keep accesses short.
 
-The lock protects **one access**, not a sequence of operations. If two threads must read, compute and write back as one step, you need your own synchronization.
+## Thread safety
 
-## Versions
+| Situation | Safe |
+| --- | --- |
+| Concurrent reads | Yes |
+| Library writes and reads on one storage | Yes, they wait for each other |
+| Assigning a tensor object another thread is using | No |
+| `backward()` on one graph from two threads | No |
 
-Each write access increases the storage version by one. It counts permissions to write, not actual changes. [Autograd](autograd.md#saved-tensors-and-versions) uses it to detect values that changed after the forward pass.
+A lock covers one call, not a sequence. Protect read-modify-write sequences with your own mutex.
 
-## Rules for kernel authors
+## Library threads
 
-The lock is not recursive.
-
-1. Never ask for write access while the same thread already holds any access to that storage.
-2. Two tensors may be views of one storage. Lock it only once.
-3. Lock two different storages in a fixed order, by `storage_id()` address. `detail::paired_read` does this for two reads.
-4. If an output shares storage with an input, copy the input first.
-5. Keep access objects short-lived.
-
-Breaking these rules can deadlock. Do not rely on the library to detect it.
-
-## Trade-offs
-
-| Choice | Gain | Cost |
-| --- | --- | --- |
-| One lock per storage | Simple and hard to misuse | Threads writing to separate slices still wait for each other |
-| Shared storage for views | No hidden copies | A small view can keep a large buffer alive |
-| Uninitialized numeric buffers | No wasted writes | Read before write gives garbage |
-| Version per storage | Cheap check | Can report a change in an unrelated slice |
+Large native matrix products and some Learn and Vision kernels use multiple threads. BLAS and oneDNN have their own pools (`OPENBLAS_NUM_THREADS`, `OMP_NUM_THREADS`).

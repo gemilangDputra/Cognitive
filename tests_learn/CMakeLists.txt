@@ -7,6 +7,7 @@ set(COGNITIVE_LEARN_TESTS
     learn_text
     learn_loss
     learn_loss_extra
+    learn_loss_dispatch
     learn_data
     learn_extras
     learn_attention_pool
@@ -25,10 +26,14 @@ set(COGNITIVE_LEARN_TESTS
     learn_linear_regression
     learn_more_regression
     learn_tree_classification
+    learn_ensembles
+    learn_classifiers
+    learn_elastic_net_svr
+    learn_svc_loss
 )
 
 if(COGNITIVE_USE_OPENCL)
-    list(APPEND COGNITIVE_LEARN_TESTS learn_device learn_functional_device nn_device)
+    list(APPEND COGNITIVE_LEARN_TESTS learn_device learn_functional_device nn_device learn_opencl_backend)
 endif()
 
 foreach(name IN LISTS COGNITIVE_LEARN_TESTS)

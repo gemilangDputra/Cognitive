@@ -32,9 +32,16 @@
 #include <cognitive_learn/loss/reduction.hpp>
 #include <cognitive_learn/module.hpp>
 
+#include <concepts>
+
+#include <cognitive/backend/selection.hpp>   // selector, automatic, native
+#include <cognitive/ops/arithmetic.hpp>      // add<B>, subtract<B>, multiply<B>
+#include <cognitive/ops/clamp.hpp>           // clamp<B>
+#include <cognitive/ops/unary_math.hpp>      // abs<B>, exp<B>, ln<B>
+
 namespace cognitive::learn::loss {
     /// Binary cross-entropy for probabilities. `prediction` must already be in (0, 1).
-    template<typename T, device::kind D = device::kind::cpu>
+    template<backend::selector B = backend::automatic, typename T, device::kind D = device::kind::cpu>
     tensor<T, D> binary_cross_entropy(const tensor<T, D>& prediction, const tensor<T, D>& target,
                                    reduction how = reduction::mean) {
         if (prediction.shape() != target.shape()) {
@@ -44,6 +51,17 @@ namespace cognitive::learn::loss {
         }
 
         const T eps = cognitive::properties::epsilon<T>();
+        if constexpr (D == device::kind::cpu && !std::same_as<B, backend::automatic>) {
+            // The same formula, every step on `B`.
+            const tensor<T, D> q = cognitive::clamp<B>(prediction, eps, T{1} - eps);
+            const tensor<T, D> unit = tensor<T, D>::ones_like(target);   // same shape: a scalar first operand is not a oneDNN shape
+            const tensor<T, D> hit = cognitive::multiply<B>(target, cognitive::ln<B>(q));
+            const tensor<T, D> miss = cognitive::multiply<B>(cognitive::subtract<B>(unit, target),
+                                                             cognitive::ln<B>(cognitive::subtract<B>(unit, q)));
+            const tensor<T, D> negated = cognitive::multiply<B>(cognitive::add<B>(hit, miss),
+                                                                tensor<T, D>::full({}, T{-1}));
+            return detail::apply_reduction_on<B>(negated, how, "binary_cross_entropy");
+        }
         const tensor<T, D> p = prediction.clamp(eps, T{1} - eps);
         const tensor<T, D> one = tensor<T, D>::ones_like(target);
         const tensor<T, D> per_element = -(target * p.log() + (one - target) * (one - p).log());
@@ -51,7 +69,7 @@ namespace cognitive::learn::loss {
     }
 
     /// Binary cross-entropy for raw scores (logits), using the numerically stable form.
-    template<typename T, device::kind D = device::kind::cpu>
+    template<backend::selector B = backend::automatic, typename T, device::kind D = device::kind::cpu>
     tensor<T, D> binary_cross_entropy_with_logits(const tensor<T, D>& logits, const tensor<T, D>& target,
                                                reduction how = reduction::mean) {
         if (logits.shape() != target.shape()) {
@@ -60,6 +78,17 @@ namespace cognitive::learn::loss {
                                                        cognitive::shape_text(target.shape()));
         }
 
+        if constexpr (D == device::kind::cpu && !std::same_as<B, backend::automatic>) {
+            const tensor<T, D> magnitude = cognitive::abs<B>(logits);
+            const tensor<T, D> positive = cognitive::multiply<B>(cognitive::add<B>(logits, magnitude),
+                                                                 tensor<T, D>::full({}, T{0.5}));
+            const tensor<T, D> decay = cognitive::exp<B>(
+                cognitive::multiply<B>(magnitude, tensor<T, D>::full({}, T{-1})));
+            const tensor<T, D> tail = cognitive::ln<B>(cognitive::add<B>(decay, tensor<T, D>::full({}, T{1})));
+            const tensor<T, D> linear = cognitive::subtract<B>(positive, cognitive::multiply<B>(logits, target));
+            return detail::apply_reduction_on<B>(cognitive::add<B>(linear, tail), how,
+                                                 "binary_cross_entropy_with_logits");
+        }
         // max(z, 0) = (z + |z|) / 2, so no separate max is needed.
         const tensor<T, D> abs_z = logits.abs();
         const tensor<T, D> relu_z = (logits + abs_z) * T{0.5};
@@ -67,4 +96,4 @@ namespace cognitive::learn::loss {
         const tensor<T, D> per_element = relu_z - logits * target + softplus;
         return detail::apply_reduction(per_element, how, "binary_cross_entropy_with_logits");
     }
-}
+}

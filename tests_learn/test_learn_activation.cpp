@@ -5,6 +5,7 @@
 #include <vector>
 
 #include <cognitive_learn/activation/activation.hpp>
+#include <cognitive_learn/nn/layers/softplus.hpp>
 
 #include "tensor_util.hpp"
 
@@ -178,10 +179,161 @@ static void backends() {
     }
 }
 
+#if COGNITIVE_HAS_OPENCL
+static std::vector<float> flat_values(const tensor<float>& t) {
+    const auto v = test::flat(t);
+    return {v.begin(), v.end()};
+}
+
+// Every activation on the device against the CPU generic loop: values and gradients, also on a strided input.
+template<class Host, class Device>
+static void opencl_matches(const tensor<float>& values, Host on_host, Device on_device) {
+    constexpr auto cl = cognitive::device::kind::opencl;
+    for (const bool transposed : {false, true}) {
+        auto h = tensor<float>::from_flat(values.shape(), flat_values(values), autograd::requires_grad);
+        auto d = tensor<float, cl>::from_host(values, autograd::requires_grad);
+        const auto hy = transposed ? on_host(h.transpose(0, 1)) : on_host(h);
+        const auto dy = transposed ? on_device(d.transpose(0, 1)) : on_device(d);
+        CHECK(test::same_values(dy.to_host(), hy, 1e-5));
+        hy.sum().backward();
+        dy.sum().backward();
+        CHECK(test::same_values(d.grad()->to_host(), *h.grad(), 1e-5));
+    }
+}
+
+static void opencl_activations() {
+    const auto x = pattern({37, 11}, 0.31);
+    opencl_matches(x, [](const auto& a) { return act::relu<be::native>(a); }, [](const auto& a) { return act::relu(a); });
+    opencl_matches(x, [](const auto& a) { return act::sigmoid<be::native>(a); }, [](const auto& a) { return act::sigmoid(a); });
+    opencl_matches(x, [](const auto& a) { return act::tanh<be::native>(a); }, [](const auto& a) { return act::tanh(a); });
+    opencl_matches(x, [](const auto& a) { return act::softplus<be::native>(a); }, [](const auto& a) { return act::softplus(a); });
+    opencl_matches(x, [](const auto& a) { return act::gelu<be::native>(a); }, [](const auto& a) { return act::gelu(a); });
+    opencl_matches(x, [](const auto& a) { return act::softmax<be::native>(a, 1); }, [](const auto& a) { return act::softmax(a, 1); });
+}
+#endif
+
+static void softplus_checks() {
+    const tensor<double> x({-2.0, 0.0, 3.0});
+    CHECK_VALUES(act::softplus(x), {std::log1p(std::exp(-2.0)), std::log(2.0), std::log1p(std::exp(3.0))});
+    CHECK_VALUES(act::softplus(tensor<double>({-800.0, 800.0})), {0, 800});
+
+    auto u = tensor<double>({-2.0, 0.0, 3.0}, autograd::requires_grad);
+    act::softplus(u).sum().backward();
+    CHECK(test::same_values(*u.grad(), act::sigmoid(x), 1e-12));
+
+    std::vector<float> values;
+    for (int i = -5000; i < 5000; ++i) values.push_back(static_cast<float>(i) / 100.0f);
+    const auto big = tensor<float>::from_flat({values.size()}, values);
+    const auto reference = act::softplus<be::native>(big);
+    if constexpr (cfg::has_onednn) {
+        CHECK(test::same_values(act::softplus<be::onednn>(big), reference, 1e-5));
+        CHECK(be::last_used() == be::kind::onednn);
+        CHECK_THROWS(act::softplus<be::onednn>(x), std::exception);   // double
+    }
+    CHECK(test::same_values(act::softplus(big), reference, 1e-5));
+    CHECK_THROWS(act::softplus<be::blas>(x), std::exception);
+
+    if constexpr (cfg::has_eigen) {
+        const tensor<float> large = pattern({64, 64, 8}, 0.11);   // above the size from which `automatic` asks Eigen
+        const auto expected = act::softplus<be::native>(large);
+        CHECK(test::same_values(act::softplus<be::eigen>(large), expected, 1e-5));
+        CHECK(be::last_used() == be::kind::eigen);
+        be::enable_onednn(false);
+        CHECK(test::same_values(act::softplus(large), expected, 1e-5));
+        CHECK(be::last_used() == be::kind::eigen);
+        be::enable_onednn(true);
+        const auto special = tensor<double>({-800.0, 0.0, 800.0, std::numeric_limits<double>::quiet_NaN()});
+        const auto y = act::softplus<be::eigen>(special);
+        CHECK(y.at({0}) >= 0.0 && y.at({0}) < 1e-300 && y.at({2}) == 800.0 && std::isnan(y.at({3})));
+    }
+
+    // the accelerated slope of a large tensor equals the generic one
+    auto p = tensor<float>::from_flat({values.size()}, values, autograd::requires_grad);
+    auto q = tensor<float>::from_flat({values.size()}, values, autograd::requires_grad);
+    act::softplus(p).sum().backward();
+    act::softplus<be::native>(q).sum().backward();
+    CHECK(test::same_values(*p.grad(), *q.grad(), 1e-5));
+
+    auto in_place = big.copy();
+    act::softplus_(in_place);
+    CHECK(test::same_values(in_place, reference, 1e-5));
+
+    CHECK(test::same_values(cognitive::learn::nn::softplus<double>{}.forward(x), act::softplus(x), 0));
+
+#if COGNITIVE_HAS_OPENCL
+    constexpr auto cl = cognitive::device::kind::opencl;
+    const std::vector<double> points{-30.0, 0.0, 800.0};
+    auto device_x = tensor<double, cl>::from_flat({3}, points, autograd::requires_grad);
+    auto out = act::softplus(device_x);
+    CHECK(std::abs(out.at({0}) / std::log1p(std::exp(-30.0)) - 1) < 1e-10);   // small values stay precise
+    CHECK(std::abs(out.at({1}) - std::log(2.0)) < 1e-12);
+    CHECK(out.at({2}) == 800.0);
+    out.sum().backward();
+    CHECK(std::abs(device_x.grad()->at({1}) - 0.5) < 1e-12);
+    CHECK(std::abs(device_x.grad()->at({2}) - 1.0) < 1e-12);
+#endif
+}
+
+// A named backend also runs the backward of softmax and softplus, and `native` stays strict on large inputs
+// (which `automatic` hands to oneDNN / Eigen).
+template<cognitive::backend::selector B, class Named, class Plain>
+static void check_backward(const tensor<float>& x0, Named named, Plain plain, cognitive::backend::kind kind) {
+    namespace be = cognitive::backend;
+    tensor<float> a = x0.copy(), b = x0.copy();
+    a.set_requires_grad(true);
+    b.set_requires_grad(true);
+    tensor<float> ya = named(a), yb = plain(b);
+    std::vector<float> g(x0.size());
+    for (std::size_t i = 0; i < g.size(); ++i) g[i] = std::cos(static_cast<float>(i) * 0.37f);
+    const tensor<float> seed = tensor<float>::from_flat(ya.shape(), g);
+    be::note(be::kind::none);
+    ya.backward(seed);
+    CHECK(be::last_used() == kind);
+    yb.backward(seed);
+    const tensor<float> u = a.grad()->copy().flatten(), v = b.grad()->copy().flatten();
+    bool close = u.size() == v.size();
+    for (std::size_t i = 0; close && i < u.size(); ++i) close = std::abs(u.at({i}) - v.at({i})) <= 1e-5f;
+    CHECK(close);
+}
+
+static void backward_backends() {
+    namespace be = cognitive::backend;
+    namespace A = cognitive::learn::activation;
+    std::vector<float> data(3 * 64 * 128);
+    for (std::size_t i = 0; i < data.size(); ++i) data[i] = std::sin(static_cast<float>(i) * 0.11f) * 3.0f;
+    const tensor<float> x = tensor<float>::from_flat({3, 64, 128}, data);
+    const auto softplus = [](const tensor<float>& t) { return A::softplus(t); };
+
+    check_backward<be::native>(x, [](const tensor<float>& t) { return A::softplus<be::native>(t); }, softplus,
+                               be::kind::native);
+    if constexpr (cognitive::config::has_eigen) {
+        check_backward<be::eigen>(x, [](const tensor<float>& t) { return A::softplus<be::eigen>(t); }, softplus,
+                                  be::kind::eigen);
+    }
+    if constexpr (cognitive::config::has_onednn) {
+        check_backward<be::onednn>(x, [](const tensor<float>& t) { return A::softplus<be::onednn>(t); }, softplus,
+                                   be::kind::onednn);
+    }
+    for (const std::ptrdiff_t dim : {0, 1, -1}) {
+        const auto softmax = [dim](const tensor<float>& t) { return A::softmax(t, dim); };
+        check_backward<be::native>(x, [dim](const tensor<float>& t) { return A::softmax<be::native>(t, dim); }, softmax,
+                                   be::kind::native);
+        if constexpr (cognitive::config::has_onednn) {
+            check_backward<be::onednn>(x, [dim](const tensor<float>& t) { return A::softmax<be::onednn>(t, dim); },
+                                       softmax, be::kind::onednn);
+        }
+    }
+}
+
 int main() {
+    backward_backends();
+#if COGNITIVE_HAS_OPENCL
+    opencl_activations();
+#endif
+    softplus_checks();
     values();
     softmax_values();
     softmax_gradient();
     backends();
     return test::exit_code();
-}
+}

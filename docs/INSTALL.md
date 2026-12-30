@@ -1,44 +1,50 @@
-# Installing Cognitive
+# Installation
 
-## Requirements
+## Prerequisites
 
-- CMake 3.18 or newer
 - A C++20 compiler
-- spdlog (required)
-- Per module or backend: FFmpeg and stb_image (vision), libsndfile (wave), BLAS, LAPACK, Eigen, oneDNN
+- CMake 3.18 or newer
+- spdlog 1.9 or newer (the only required third-party library)
 
-Ubuntu / Debian packages (install only what you enable):
+## Dependencies
+
+| Dependency | Needed for |
+| --- | --- |
+| spdlog | Everything |
+| FFmpeg, stb_image | Vision |
+| libsndfile | Wave |
+| BLAS, LAPACK, Eigen 3.3+, oneDNN | Optional accelerators |
+| OpenCL | Optional device support |
+
+The Learn module has no extra dependencies.
+
+On Ubuntu or Debian, install only what you enable:
 
 ```bash
-sudo apt install cmake g++ libspdlog-dev                      # core
-sudo apt install libopenblas-dev liblapack-dev libeigen3-dev libdnnl-dev   # backends
-sudo apt install libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev ffmpeg libstb-dev   # vision
-sudo apt install libsndfile1-dev                              # wave
+sudo apt install cmake g++ libspdlog-dev
+sudo apt install libopenblas-dev liblapack-dev libeigen3-dev libdnnl-dev
+sudo apt install libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev ffmpeg libstb-dev
+sudo apt install libsndfile1-dev
 ```
 
-Without root, `build.sh --try-install ...` puts them in `libraries/` instead (see [BUILD.md](BUILD.md)).
+Without root access, the build can place dependencies in `libraries/` (see [Build](BUILD.md#dependency-resolution)).
 
-## Install
+## Install with the build script
 
-With the script (core only, into your home directory):
+Linux and macOS:
 
 ```bash
 ./build.sh --install --prefix "$HOME/.local"
+./build.sh --install --prefix "$HOME/.local" --use-dependency learn,vision,wave,blas
 ```
 
-On Windows (cmd.exe):
+Windows (cmd.exe):
 
 ```bat
 build.bat --install --prefix "C:\libs\cognitive"
 ```
 
-With modules and backends:
-
-```bash
-./build.sh --install --prefix "$HOME/.local" --use-dependency learn,vision,wave,blas
-```
-
-With plain CMake:
+## Install with CMake
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
@@ -47,20 +53,11 @@ cmake --build build --parallel
 cmake --install build --prefix "$HOME/.local"
 ```
 
-- System-wide: use `--prefix /usr/local` and run the last step with `sudo`.
-- Modules: add `-DCOGNITIVE_USE_VISION=ON` (also `LEARN`, `WAVE`, `BLAS`, `LAPACK`, `EIGEN`, `ONEDNN`). When a module is on, also turn off its `COGNITIVE_BUILD_<MODULE>_TESTS` / `_EXAMPLES`.
-- Low on memory? The vision and wave sources are heavy to compile: use `cmake --build build --parallel 2` instead of `build.sh`, which uses all cores.
+Add modules with `-DCOGNITIVE_USE_LEARN=ON`, `-DCOGNITIVE_USE_VISION=ON` or `-DCOGNITIVE_USE_WAVE=ON`.
 
-## Use it in your project
+## Verify the installation
 
-```cmake
-cmake_minimum_required(VERSION 3.18)
-project(my_app LANGUAGES CXX)
-
-find_package(cognitive 1.0 CONFIG REQUIRED)                 # add: COMPONENTS learn vision wave
-add_executable(my_app main.cpp)
-target_link_libraries(my_app PRIVATE cognitive::cognitive)  # add: cognitive::learn, ::vision, ::wave
-```
+`main.cpp`:
 
 ```cpp
 #include <cognitive/cognitive.hpp>
@@ -72,25 +69,35 @@ int main() {
 }
 ```
 
+`CMakeLists.txt`:
+
+```cmake
+cmake_minimum_required(VERSION 3.18)
+project(my_app LANGUAGES CXX)
+
+find_package(cognitive 1.0 CONFIG REQUIRED)   # add: COMPONENTS learn vision wave
+add_executable(my_app main.cpp)
+target_link_libraries(my_app PRIVATE cognitive::cognitive)
+```
+
 ```bash
 cmake -S . -B build -DCMAKE_PREFIX_PATH="$HOME/.local"
 cmake --build build
+./build/my_app
 ```
 
-`CMAKE_PREFIX_PATH` is not needed for a standard prefix such as `/usr/local`.
+You can also skip installation and use `add_subdirectory(path/to/cognitive)`.
 
-Alternative without installing: `add_subdirectory(path/to/cognitive)` and link the same targets.
+## Platform notes
 
-## Notes
-
-- Only the modules and backends enabled at build time are installed. To change them, configure again and reinstall into a clean prefix.
-- The installed package remembers where its dependencies were. If they came from `libraries/` (`--try-install`, `--force-install`), keep that directory. If they were removed or moved, rebuild and reinstall.
-- For BLAS or LAPACK in a non-standard location, pass it to your project too (`CMAKE_PREFIX_PATH` or `BLAS_LIBRARIES` / `LAPACK_LIBRARIES`).
-- To build vision and wave as shared libraries, add `-DBUILD_SHARED_LIBS=ON`.
+- **Windows:** quote arguments that contain `=` when calling `build.bat`. With multi-configuration generators, the executable is in a configuration subdirectory.
+- **Custom BLAS or LAPACK location:** pass it to your project too (`CMAKE_PREFIX_PATH`, `BLAS_LIBRARIES` or `LAPACK_LIBRARIES`).
+- **Dependencies under `libraries/`:** the installed package remembers their location, so keep that directory.
+- **Changing modules or backends:** reconfigure and install into a clean prefix.
 
 ## Uninstall
 
-The install step writes the list of installed files to `install_manifest.txt` in the build directory (`build/Release-install` when using `build.sh`):
+The build directory contains `install_manifest.txt` (`build/Release-install` with `build.sh`):
 
 ```bash
 xargs rm -f < build/install_manifest.txt

@@ -56,7 +56,25 @@ static bool grad_ok(Fn f, shape_t shape) {
     return true;
 }
 
+// `native` is strict through attention: the scaling, the masks and the softmax gradient stay on the native
+// kernels even for inputs large enough for `automatic` to pick oneDNN / Eigen.
+static void attention_native_is_strict() {
+    std::vector<float> v(128 * 192);
+    for (std::size_t i = 0; i < v.size(); ++i) v[i] = std::sin(static_cast<float>(i) * 0.013f);
+    const tensor<float> q = tensor<float>::from_flat({1, 128, 192}, v), k = q.copy(), x = q.copy();
+    const tensor<float> mask = tensor<float>::zeros({128, 128});
+    tensor<float> a = x.copy();
+    a.set_requires_grad(true);
+    backend::note(backend::kind::none);
+    tensor<float> y = F::scaled_dot_product_attention<backend::native>(q, k, a, mask, {.causal = true});
+    CHECK(backend::last_used() == backend::kind::native);
+    backend::note(backend::kind::none);
+    y.sum().backward();
+    CHECK(backend::last_used() == backend::kind::native);
+}
+
 int main() {
+    attention_native_is_strict();
     auto x = tensor<float>::from_flat(shape_t{1, 1, 4}, std::vector<float>{1, 3, 2, 4});
     CHECK(same(F::max_pool1d(x, 2), tensor<float>::from_flat(shape_t{1, 1, 2}, std::vector<float>{3, 4})));
     CHECK(same(F::avg_pool1d(x, 2), tensor<float>::from_flat(shape_t{1, 1, 2}, std::vector<float>{2, 3})));

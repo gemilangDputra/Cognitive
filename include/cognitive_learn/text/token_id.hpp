@@ -121,8 +121,8 @@ namespace cognitive::learn::text {
 
         const auto access = t.request_read();
         const T* data = access.data();
-        detail::for_each_offset(t.shape(), [&](std::size_t at) { values.push_back(data[at]); },
-                                detail::operand{&t.stride(), t.offset()});
+        ::cognitive::detail::for_each_offset(t.shape(), [&](std::size_t at) { values.push_back(data[at]); },
+                                ::cognitive::detail::operand{&t.stride(), t.offset()});
         return values;
     }
 }

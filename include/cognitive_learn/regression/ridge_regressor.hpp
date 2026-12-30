@@ -13,10 +13,10 @@
  * With alpha = 0 and dependent features the system is singular and `solve` reports it.
  */
 
-#include <optional>
 #include <utility>
+#include <vector>
 
-#include <cognitive_learn/regression/tree_data.hpp>
+#include <cognitive_learn/regression/linear_model.hpp>
 
 namespace cognitive::learn::regression {
     /// Hyperparameters of `ridge_regressor`.
@@ -35,9 +35,10 @@ namespace cognitive::learn::regression {
      */
     template<class T, device::kind D = device::kind::cpu>
     requires properties::fractional_number<T>
-    class ridge_regressor {
+    class ridge_regressor : public linear_model<T, D> {
         public:
-        explicit ridge_regressor(ridge_options<T> options = {}) : options_(options) {
+        explicit ridge_regressor(ridge_options<T> options = {})
+            : linear_model<T, D>("ridge_regressor"), options_(options) {
             if (!(options_.alpha >= T{0})) {
                 log::raise<log::code::regressor_option>("ridge_regressor()", "alpha", 0, options_.alpha);
             }
@@ -67,35 +68,11 @@ namespace cognitive::learn::regression {
             const tensor<T, D> gram = at.matmul(a) + tensor<T, D>::from_flat({d, d}, penalty);
             tensor<T, D> w = gram.solve(at.matmul(target));
 
-            intercept_ = y_mean - x_mean.matmul(w).at({});
-            coef_ = std::move(w);
+            this->intercept_ = y_mean - x_mean.matmul(w).at({});
+            this->coef_ = std::move(w);
         }
-
-        /// Predictions of shape (samples).
-        tensor<T, D> predict(const tensor<T, D>& x) const {
-            constexpr auto where = "ridge_regressor::predict()";
-            const tensor<T, D>& w = fitted_coef(where);
-            if (x.ndim() != 2) {
-                log::raise<log::code::regressor_input_rank>(where, x.ndim(), shape_text(x.shape()));
-            }
-            if (x.shape()[1] != w.shape()[0]) {
-                log::raise<log::code::regressor_features>(where, w.shape()[0], x.shape()[1]);
-            }
-            return x.matmul(w) + intercept_;
-        }
-
-        const tensor<T, D>& coef() const { return fitted_coef("ridge_regressor::coef()"); }
-        T intercept() const { return intercept_; }
-        bool fitted() const { return coef_.has_value(); }
 
         private:
-        const tensor<T, D>& fitted_coef(std::string_view where) const {
-            if (!coef_) log::raise<log::code::regressor_not_fitted>(where);
-            return *coef_;
-        }
-
         ridge_options<T> options_;
-        std::optional<tensor<T, D>> coef_;
-        T intercept_ = T{0};
     };
 }

@@ -76,7 +76,7 @@ namespace cognitive {
             return out;
         }
 
-        template<typename T>
+        template<backend::selector B, typename T>
         void mul_record(tensor<T>& out, const tensor<T>& a, const tensor<T>& b) {
             if constexpr (autograd::differentiable<T>) {
                 if (autograd::needs_graph(a, b)) {
@@ -85,8 +85,8 @@ namespace cognitive {
                         {a.requires_grad() ? &b : nullptr, b.requires_grad() ? &a : nullptr},
                         [a, b, na = a.requires_grad(), nb = b.requires_grad()](const tensor<T>& g) {
                             autograd::grad_list<T> r(2);
-                            if (na) r[0] = detail::sum_to(g * b, a.shape());
-                            if (nb) r[1] = detail::sum_to(g * a, b.shape());
+                            if (na) r[0] = detail::sum_to(gradient_product<B>(g, b), a.shape());
+                            if (nb) r[1] = detail::sum_to(gradient_product<B>(g, a), b.shape());
                             return r;
                         });
                 }
@@ -96,11 +96,11 @@ namespace cognitive {
         template<backend::selector B, typename T>
         tensor<T> mul_impl(const tensor<T>& a, const tensor<T>& b, std::string_view where) {
             tensor<T> out = binary_apply<B>(a, b, functor::multiplies{}, where);
-            mul_record(out, a, b);
+            mul_record<B>(out, a, b);
             return out;
         }
 
-        template<typename T>
+        template<backend::selector B, typename T>
         void div_record(tensor<T>& out, const tensor<T>& a, const tensor<T>& b) {
             if constexpr (autograd::differentiable<T>) {
                 if (autograd::needs_graph(a, b)) {
@@ -108,8 +108,8 @@ namespace cognitive {
                         {a.requires_grad() || b.requires_grad() ? &b : nullptr, b.requires_grad() ? &a : nullptr},
                         [a, b, na = a.requires_grad(), nb = b.requires_grad()](const tensor<T>& g) {
                             autograd::grad_list<T> r(2);
-                            if (na) r[0] = detail::sum_to(g / b, a.shape());
-                            if (nb) r[1] = detail::sum_to(-((g * a) / (b * b)), b.shape());
+                            if (na) r[0] = detail::sum_to(gradient_quotient<B>(g, b), a.shape());
+                            if (nb) r[1] = detail::sum_to(-gradient_quotient<B>(gradient_product<B>(g, a), gradient_product<B>(b, b)), b.shape());
                             return r;
                         });
                 }
@@ -119,7 +119,7 @@ namespace cognitive {
         template<backend::selector B, typename T>
         tensor<T> div_impl(const tensor<T>& a, const tensor<T>& b, std::string_view where) {
             tensor<T> out = binary_apply<B>(a, b, functor::divides{}, where);
-            div_record(out, a, b);
+            div_record<B>(out, a, b);
             return out;
         }
     }

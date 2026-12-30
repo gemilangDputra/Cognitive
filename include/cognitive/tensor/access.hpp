@@ -35,14 +35,6 @@ namespace cognitive {
     }
 
     template<typename T>
-    tensor<T> tensor<T>::to(cognitive::device::kind target) const {
-        if (target != cognitive::device::kind::cpu) {
-            log::raise<log::code::device_unsupported>("to()", cognitive::device::to_string(target));
-        }
-        return *this;
-    }
-
-    template<typename T>
     template<cognitive::device::kind D>
     cognitive::tensor<T, D> tensor<T>::to() const {
         if constexpr (D == cognitive::device::kind::cpu) {
