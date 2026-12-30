@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cognitive documentation</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,400,0,0&display=block" rel="stylesheet">
+<link rel="stylesheet" href="index.css">
+</head>
+<body>
+<header class="navbar" id="navbar">
+  <div class="brand">
+    <button class="icon" id="menu" aria-label="Toggle sidebar" aria-controls="sidebar"><span class="material-symbols-rounded">menu</span></button>
+    <a href="#/README.md">cognitive</a>
+  </div>
+  <label class="search">
+    <span class="material-symbols-rounded">search</span>
+    <input id="search" type="search" placeholder="Search docs" aria-label="Search docs" autocomplete="off">
+  </label>
+  <div class="actions">
+    <a class="icon" href="https://github.com/gemilangDputra/Cognitive.git" target="_blank" rel="noopener" aria-label="Open repository" title="Repository"><span class="material-symbols-rounded">code</span></a>
+    <button class="icon" id="theme" aria-label="Change theme" title="Change theme"><span class="material-symbols-rounded">light_mode</span></button>
+  </div>
+</header>
+<div class="layout" id="layout">
+  <nav class="sidebar" id="sidebar" aria-label="Documentation"></nav>
+  <div class="backdrop" id="backdrop"></div>
+  <main class="canvas" id="canvas" tabindex="-1"><article id="doc"></article></main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/marked@18.4.2/lib/marked.umd.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.5.1/dist/purify.min.js"></script>
+<script src="index.js"></script>
+</body>
+</html>
